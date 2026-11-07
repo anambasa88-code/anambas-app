@@ -60,7 +60,7 @@ export default function TambahNasabahModal({ isOpen, onClose }) {
     setLoading(true);
     try {
       const token = localStorage.getItem("bs_token");
-      const res   = await fetch("/api/users/petugas/daftar-nasabah", {
+      const res   = await fetch("/api/users/nasabah", {
         method:  "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body:    JSON.stringify({ ...form, peran: "NASABAH" }),

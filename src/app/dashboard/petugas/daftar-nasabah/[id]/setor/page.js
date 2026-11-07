@@ -72,7 +72,7 @@ export default function InputSetorPage() {
         fetch(`/api/users/petugas/detail-nasabah/${id}`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
-        fetch("/api/users/petugas/master-sampah", {
+        fetch("/api/master-data/master-sampah", {
           headers: { Authorization: `Bearer ${token}` },
         }),
       ]);

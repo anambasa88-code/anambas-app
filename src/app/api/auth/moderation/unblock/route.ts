@@ -1,0 +1,30 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireRole } from "@/lib/auth";
+import { handleError } from "@/lib/api-handler";
+import { moderationTargetSchema } from "@/features/auth/moderation/schema";
+import { unblockUser } from "@/features/auth/moderation/commands";
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const auth = await requireRole(request, ["ADMIN", "PETUGAS"]);
+    if ("error" in auth) return auth.error;
+
+    const body = await request.json();
+    const parsed = moderationTargetSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+
+    await unblockUser(parsed.data, {
+      id: auth.user.id_user,
+      role: auth.user.peran,
+      unitId: auth.user.bank_sampah_id,
+    });
+
+    return NextResponse.json({
+      message: `User ID ${parsed.data.targetUserId} berhasil dibuka blokirnya.`,
+    });
+  } catch (e) {
+    return handleError(e);
+  }
+}

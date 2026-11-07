@@ -51,7 +51,7 @@ export default function DaftarNasabahPage() {
         limit: "20",
         search,
       });
-      const res = await fetch(`/api/users/petugas/daftar-nasabah?${params}`, {
+      const res = await fetch(`/api/users/nasabah?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) throw new Error("Gagal memuat data");
@@ -80,7 +80,7 @@ export default function DaftarNasabahPage() {
           setActionLoading(userId);
           try {
             const token = localStorage.getItem("bs_token");
-            const res = await fetch("/api/management/reset-pin", {
+            const res = await fetch("/api/auth/moderation/reset-pin", {
               method: "PATCH",
               headers: {
                 "Content-Type": "application/json",
@@ -112,7 +112,7 @@ export default function DaftarNasabahPage() {
           setActionLoading(userId);
           try {
             const token = localStorage.getItem("bs_token");
-            const res = await fetch("/api/management/unblock", {
+            const res = await fetch("/api/auth/moderation/unblock", {
               method: "PATCH",
               headers: {
                 "Content-Type": "application/json",

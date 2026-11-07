@@ -15,7 +15,7 @@ export default function DaftarPetugasPage() {
   const [showModal, setShowModal] = useState(false);
   const [editPetugas, setEditPetugas] = useState(null);
 
-  const [confirmAction, setConfirmAction] = useState(null); // { type: 'reset' | 'unblock', item }
+  const [confirmAction, setConfirmAction] = useState(null); 
   const confirmRef = useRef(null);
 
   const itemsPerPage = 20;
@@ -54,7 +54,7 @@ export default function DaftarPetugasPage() {
         ...(activeUnit !== "all" && { unitId: activeUnit }),
       });
 
-      const res = await fetch(`/api/users/admin/daftar-petugas?${params}`, {
+      const res = await fetch(`/api/users/petugas?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -116,10 +116,10 @@ export default function DaftarPetugasPage() {
       let endpoint, bodyData = { targetUserId: item.id_user };
 
       if (type === "reset") {
-        endpoint = "/api/management/reset-pin";
+        endpoint = "/api/auth/moderation/reset-pin";
       } else if (type === "unblock") {
         if (!item.is_blocked) return;
-        endpoint = "/api/management/unblock";
+        endpoint = "/api/auth/moderation/unblock";
       } else {
         return;
       }
@@ -223,7 +223,7 @@ export default function DaftarPetugasPage() {
                       {petugas.jenis_kelamin === "LAKI_LAKI" ? "Laki-laki" : "Perempuan"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-300">
-                      {petugas.unit?.nama_unit || "-"}
+                      {petugas.nama_unit || "-"}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       {petugas.is_blocked ? (

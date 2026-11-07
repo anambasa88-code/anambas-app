@@ -69,7 +69,7 @@ export default function HargaLokalPage() {
       setLoading(true);
       const token = localStorage.getItem("bs_token");
       const [masterRes, lokalRes] = await Promise.all([
-        fetch("/api/users/petugas/master-sampah", {
+        fetch("/api/master-data/master-sampah", {
           headers: { Authorization: `Bearer ${token}` },
         }),
         fetch("/api/users/petugas/harga-lokal", {

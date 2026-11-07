@@ -54,7 +54,7 @@ export default function EditNasabahModal({ isOpen, onClose, nasabah, onSuccess }
       setLoading(true);
       const token = localStorage.getItem("bs_token");
       
-      const res = await fetch(`/api/users/petugas/nasabah/${nasabah.id_user}`, {
+      const res = await fetch(`/api/users/nasabah/${nasabah.id_user}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",

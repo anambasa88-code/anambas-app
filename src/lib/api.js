@@ -2,8 +2,8 @@
 const BASE_URL = ''; // kosong karena kita panggil /api/... langsung (same origin)
 
 export async function apiFetch(endpoint, options = {}) {
-  // Ambil token dari localStorage (hanya di client-side)
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+ 
+  const token = typeof window !== 'undefined' ? localStorage.getItem('bs_token') : null;
 
   const headers = {
     'Content-Type': 'application/json',

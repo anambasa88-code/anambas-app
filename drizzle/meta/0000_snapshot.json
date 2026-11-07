@@ -1,0 +1,1244 @@
+{
+  "id": "b0d2f4b7-806d-418b-b55c-217063123736",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.detail_setor": {
+      "name": "detail_setor",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "setor_id": {
+          "name": "setor_id",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "barang_id": {
+          "name": "barang_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nama_barang_snapshot": {
+          "name": "nama_barang_snapshot",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "berat": {
+          "name": "berat",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harga_deal": {
+          "name": "harga_deal",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_rp": {
+          "name": "total_rp",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipe_setoran": {
+          "name": "tipe_setoran",
+          "type": "TipeSetoran",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "detail_setor_setor_id_transaksi_setor_id_setor_fk": {
+          "name": "detail_setor_setor_id_transaksi_setor_id_setor_fk",
+          "tableFrom": "detail_setor",
+          "tableTo": "transaksi_setor",
+          "columnsFrom": [
+            "setor_id"
+          ],
+          "columnsTo": [
+            "id_setor"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "detail_setor_barang_id_master_sampah_id_barang_fk": {
+          "name": "detail_setor_barang_id_master_sampah_id_barang_fk",
+          "tableFrom": "detail_setor",
+          "tableTo": "master_sampah",
+          "columnsFrom": [
+            "barang_id"
+          ],
+          "columnsTo": [
+            "id_barang"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.harga_lokal_unit": {
+      "name": "harga_lokal_unit",
+      "schema": "",
+      "columns": {
+        "id_harga_lokal": {
+          "name": "id_harga_lokal",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "barang_id": {
+          "name": "barang_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_sampah_id": {
+          "name": "bank_sampah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harga_lokal": {
+          "name": "harga_lokal",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "harga_lokal_unit_barang_id_master_sampah_id_barang_fk": {
+          "name": "harga_lokal_unit_barang_id_master_sampah_id_barang_fk",
+          "tableFrom": "harga_lokal_unit",
+          "tableTo": "master_sampah",
+          "columnsFrom": [
+            "barang_id"
+          ],
+          "columnsTo": [
+            "id_barang"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "harga_lokal_unit_bank_sampah_id_unit_bank_sampah_id_unit_fk": {
+          "name": "harga_lokal_unit_bank_sampah_id_unit_bank_sampah_id_unit_fk",
+          "tableFrom": "harga_lokal_unit",
+          "tableTo": "unit_bank_sampah",
+          "columnsFrom": [
+            "bank_sampah_id"
+          ],
+          "columnsTo": [
+            "id_unit"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "harga_lokal_unit_barang_id_bank_sampah_id_key": {
+          "name": "harga_lokal_unit_barang_id_bank_sampah_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "barang_id",
+            "bank_sampah_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.history_harga": {
+      "name": "history_harga",
+      "schema": "",
+      "columns": {
+        "id_history": {
+          "name": "id_history",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "barang_id": {
+          "name": "barang_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_sampah_id": {
+          "name": "bank_sampah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "harga_lama": {
+          "name": "harga_lama",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harga_baru": {
+          "name": "harga_baru",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "diubah_oleh": {
+          "name": "diubah_oleh",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waktu_perubahan": {
+          "name": "waktu_perubahan",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "history_harga_barang_id_master_sampah_id_barang_fk": {
+          "name": "history_harga_barang_id_master_sampah_id_barang_fk",
+          "tableFrom": "history_harga",
+          "tableTo": "master_sampah",
+          "columnsFrom": [
+            "barang_id"
+          ],
+          "columnsTo": [
+            "id_barang"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "history_harga_bank_sampah_id_unit_bank_sampah_id_unit_fk": {
+          "name": "history_harga_bank_sampah_id_unit_bank_sampah_id_unit_fk",
+          "tableFrom": "history_harga",
+          "tableTo": "unit_bank_sampah",
+          "columnsFrom": [
+            "bank_sampah_id"
+          ],
+          "columnsTo": [
+            "id_unit"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "history_harga_diubah_oleh_users_id_user_fk": {
+          "name": "history_harga_diubah_oleh_users_id_user_fk",
+          "tableFrom": "history_harga",
+          "tableTo": "users",
+          "columnsFrom": [
+            "diubah_oleh"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.log_aktivitas": {
+      "name": "log_aktivitas",
+      "schema": "",
+      "columns": {
+        "id_log": {
+          "name": "id_log",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "aksi": {
+          "name": "aksi",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload_json": {
+          "name": "payload_json",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "waktu": {
+          "name": "waktu",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "log_aktivitas_user_id_idx": {
+          "name": "log_aktivitas_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "log_aktivitas_waktu_idx": {
+          "name": "log_aktivitas_waktu_idx",
+          "columns": [
+            {
+              "expression": "waktu",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "log_aktivitas_user_id_users_id_user_fk": {
+          "name": "log_aktivitas_user_id_users_id_user_fk",
+          "tableFrom": "log_aktivitas",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.master_sampah": {
+      "name": "master_sampah",
+      "schema": "",
+      "columns": {
+        "id_barang": {
+          "name": "id_barang",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kategori_utama": {
+          "name": "kategori_utama",
+          "type": "KategoriUtama",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nama_barang": {
+          "name": "nama_barang",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "keterangan_pusat": {
+          "name": "keterangan_pusat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harga_pusat": {
+          "name": "harga_pusat",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "batas_atas": {
+          "name": "batas_atas",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "batas_bawah": {
+          "name": "batas_bawah",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {
+        "master_sampah_kategori_utama_idx": {
+          "name": "master_sampah_kategori_utama_idx",
+          "columns": [
+            {
+              "expression": "kategori_utama",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "master_sampah_is_active_idx": {
+          "name": "master_sampah_is_active_idx",
+          "columns": [
+            {
+              "expression": "is_active",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.saldo_adjustment": {
+      "name": "saldo_adjustment",
+      "schema": "",
+      "columns": {
+        "id_adjustment": {
+          "name": "id_adjustment",
+          "type": "varchar(50)",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "nasabah_id": {
+          "name": "nasabah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "petugas_id": {
+          "name": "petugas_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_sampah_id": {
+          "name": "bank_sampah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jenis_aksi": {
+          "name": "jenis_aksi",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nominal": {
+          "name": "nominal",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saldo_lama": {
+          "name": "saldo_lama",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saldo_baru": {
+          "name": "saldo_baru",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alasan_edit": {
+          "name": "alasan_edit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waktu": {
+          "name": "waktu",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "saldo_adjustment_nasabah_id_idx": {
+          "name": "saldo_adjustment_nasabah_id_idx",
+          "columns": [
+            {
+              "expression": "nasabah_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "saldo_adjustment_petugas_id_idx": {
+          "name": "saldo_adjustment_petugas_id_idx",
+          "columns": [
+            {
+              "expression": "petugas_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "saldo_adjustment_bank_sampah_id_waktu_idx": {
+          "name": "saldo_adjustment_bank_sampah_id_waktu_idx",
+          "columns": [
+            {
+              "expression": "bank_sampah_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "waktu",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "saldo_adjustment_nasabah_id_users_id_user_fk": {
+          "name": "saldo_adjustment_nasabah_id_users_id_user_fk",
+          "tableFrom": "saldo_adjustment",
+          "tableTo": "users",
+          "columnsFrom": [
+            "nasabah_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "saldo_adjustment_petugas_id_users_id_user_fk": {
+          "name": "saldo_adjustment_petugas_id_users_id_user_fk",
+          "tableFrom": "saldo_adjustment",
+          "tableTo": "users",
+          "columnsFrom": [
+            "petugas_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.transaksi_setor": {
+      "name": "transaksi_setor",
+      "schema": "",
+      "columns": {
+        "id_setor": {
+          "name": "id_setor",
+          "type": "varchar(30)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nasabah_id": {
+          "name": "nasabah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "petugas_id": {
+          "name": "petugas_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipe_setoran": {
+          "name": "tipe_setoran",
+          "type": "TipeSetoran",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metode_bayar": {
+          "name": "metode_bayar",
+          "type": "MetodeBayar",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'TABUNG'"
+        },
+        "total_rp": {
+          "name": "total_rp",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_cancelled": {
+          "name": "is_cancelled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "alasan_batal": {
+          "name": "alasan_batal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "catatan_petugas": {
+          "name": "catatan_petugas",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waktu": {
+          "name": "waktu",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "transaksi_setor_nasabah_id_idx": {
+          "name": "transaksi_setor_nasabah_id_idx",
+          "columns": [
+            {
+              "expression": "nasabah_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "transaksi_setor_petugas_id_idx": {
+          "name": "transaksi_setor_petugas_id_idx",
+          "columns": [
+            {
+              "expression": "petugas_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "transaksi_setor_waktu_idx": {
+          "name": "transaksi_setor_waktu_idx",
+          "columns": [
+            {
+              "expression": "waktu",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "transaksi_setor_nasabah_id_users_id_user_fk": {
+          "name": "transaksi_setor_nasabah_id_users_id_user_fk",
+          "tableFrom": "transaksi_setor",
+          "tableTo": "users",
+          "columnsFrom": [
+            "nasabah_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "transaksi_setor_petugas_id_users_id_user_fk": {
+          "name": "transaksi_setor_petugas_id_users_id_user_fk",
+          "tableFrom": "transaksi_setor",
+          "tableTo": "users",
+          "columnsFrom": [
+            "petugas_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.transaksi_tarik": {
+      "name": "transaksi_tarik",
+      "schema": "",
+      "columns": {
+        "id_tarik": {
+          "name": "id_tarik",
+          "type": "varchar(20)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nasabah_id": {
+          "name": "nasabah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "petugas_id": {
+          "name": "petugas_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jumlah_tarik": {
+          "name": "jumlah_tarik",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "StatusTarik",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "catatan_tarik": {
+          "name": "catatan_tarik",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alasan_batal": {
+          "name": "alasan_batal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "waktu": {
+          "name": "waktu",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "transaksi_tarik_nasabah_id_idx": {
+          "name": "transaksi_tarik_nasabah_id_idx",
+          "columns": [
+            {
+              "expression": "nasabah_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "transaksi_tarik_status_idx": {
+          "name": "transaksi_tarik_status_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "transaksi_tarik_petugas_id_waktu_idx": {
+          "name": "transaksi_tarik_petugas_id_waktu_idx",
+          "columns": [
+            {
+              "expression": "petugas_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "waktu",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "transaksi_tarik_nasabah_id_users_id_user_fk": {
+          "name": "transaksi_tarik_nasabah_id_users_id_user_fk",
+          "tableFrom": "transaksi_tarik",
+          "tableTo": "users",
+          "columnsFrom": [
+            "nasabah_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "transaksi_tarik_petugas_id_users_id_user_fk": {
+          "name": "transaksi_tarik_petugas_id_users_id_user_fk",
+          "tableFrom": "transaksi_tarik",
+          "tableTo": "users",
+          "columnsFrom": [
+            "petugas_id"
+          ],
+          "columnsTo": [
+            "id_user"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.unit_bank_sampah": {
+      "name": "unit_bank_sampah",
+      "schema": "",
+      "columns": {
+        "id_unit": {
+          "name": "id_unit",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nama_unit": {
+          "name": "nama_unit",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alamat_unit": {
+          "name": "alamat_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "unit_bank_sampah_nama_unit_unique": {
+          "name": "unit_bank_sampah_nama_unit_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "nama_unit"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id_user": {
+          "name": "id_user",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nickname": {
+          "name": "nickname",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nama_lengkap": {
+          "name": "nama_lengkap",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nik": {
+          "name": "nik",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "jenis_kelamin": {
+          "name": "jenis_kelamin",
+          "type": "JenisKelamin",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peran": {
+          "name": "peran",
+          "type": "Peran",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_sampah_id": {
+          "name": "bank_sampah_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "desa": {
+          "name": "desa",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "alamat": {
+          "name": "alamat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_saldo": {
+          "name": "total_saldo",
+          "type": "numeric(15, 2)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'0.00'"
+        },
+        "pin_hash": {
+          "name": "pin_hash",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wrong_pin_count": {
+          "name": "wrong_pin_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_wrong_pin_time": {
+          "name": "last_wrong_pin_time",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_blocked": {
+          "name": "is_blocked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "must_change_pin": {
+          "name": "must_change_pin",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_active": {
+          "name": "is_active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "users_nickname_idx": {
+          "name": "users_nickname_idx",
+          "columns": [
+            {
+              "expression": "nickname",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_nik_idx": {
+          "name": "users_nik_idx",
+          "columns": [
+            {
+              "expression": "nik",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_peran_idx": {
+          "name": "users_peran_idx",
+          "columns": [
+            {
+              "expression": "peran",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_bank_sampah_id_idx": {
+          "name": "users_bank_sampah_id_idx",
+          "columns": [
+            {
+              "expression": "bank_sampah_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "users_is_blocked_idx": {
+          "name": "users_is_blocked_idx",
+          "columns": [
+            {
+              "expression": "is_blocked",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "users_bank_sampah_id_unit_bank_sampah_id_unit_fk": {
+          "name": "users_bank_sampah_id_unit_bank_sampah_id_unit_fk",
+          "tableFrom": "users",
+          "tableTo": "unit_bank_sampah",
+          "columnsFrom": [
+            "bank_sampah_id"
+          ],
+          "columnsTo": [
+            "id_unit"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_nickname_unique": {
+          "name": "users_nickname_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "nickname"
+          ]
+        },
+        "users_nik_unique": {
+          "name": "users_nik_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "nik"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.JenisKelamin": {
+      "name": "JenisKelamin",
+      "schema": "public",
+      "values": [
+        "LAKI_LAKI",
+        "PEREMPUAN"
+      ]
+    },
+    "public.KategoriUtama": {
+      "name": "KategoriUtama",
+      "schema": "public",
+      "values": [
+        "PLASTIK",
+        "LOGAM",
+        "KERTAS",
+        "LAINNYA",
+        "CAMPURAN",
+        "PRESS"
+      ]
+    },
+    "public.MetodeBayar": {
+      "name": "MetodeBayar",
+      "schema": "public",
+      "values": [
+        "TABUNG",
+        "JUAL_LANGSUNG"
+      ]
+    },
+    "public.Peran": {
+      "name": "Peran",
+      "schema": "public",
+      "values": [
+        "ADMIN",
+        "PETUGAS",
+        "NASABAH"
+      ]
+    },
+    "public.StatusTarik": {
+      "name": "StatusTarik",
+      "schema": "public",
+      "values": [
+        "PENDING",
+        "SUKSES",
+        "DITOLAK",
+        "DIBATALKAN"
+      ]
+    },
+    "public.TipeSetoran": {
+      "name": "TipeSetoran",
+      "schema": "public",
+      "values": [
+        "OCEAN_DEBRIS",
+        "COMMUNITY"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

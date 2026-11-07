@@ -5,8 +5,18 @@ import { toast } from "sonner";
 import DashboardLayout from "@/components/DashboardLayout";
 import MasterSampahModal from "@/components/admin/master-sampah/MasterSampahModal";
 import {
-  Package, Plus, Search, ChevronLeft, ChevronRight,
-  Pencil, LayoutGrid, Recycle, FileText, Wrench, Layers, Inbox
+  Package,
+  Plus,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  LayoutGrid,
+  Recycle,
+  FileText,
+  Wrench,
+  Layers,
+  Inbox,
 } from "lucide-react";
 
 const CATEGORIES = [
@@ -19,26 +29,50 @@ const CATEGORIES = [
 ];
 
 const CATEGORY_STYLE = {
-  PLASTIK: { badge: "bg-blue-50 text-blue-600 ring-blue-100", dot: "bg-blue-400" },
-  LOGAM: { badge: "bg-slate-100 text-slate-600 ring-slate-200", dot: "bg-slate-400" },
-  KERTAS: { badge: "bg-amber-50 text-amber-600 ring-amber-100", dot: "bg-amber-400" },
-  LAINNYA: { badge: "bg-orange-50 text-orange-500 ring-orange-100", dot: "bg-orange-400" },
-  CAMPURAN: { badge: "bg-purple-50 text-purple-600 ring-purple-100", dot: "bg-purple-400" },
+  PLASTIK: {
+    badge: "bg-blue-50 text-blue-600 ring-blue-100",
+    dot: "bg-blue-400",
+  },
+  LOGAM: {
+    badge: "bg-slate-100 text-slate-600 ring-slate-200",
+    dot: "bg-slate-400",
+  },
+  KERTAS: {
+    badge: "bg-amber-50 text-amber-600 ring-amber-100",
+    dot: "bg-amber-400",
+  },
+  LAINNYA: {
+    badge: "bg-orange-50 text-orange-500 ring-orange-100",
+    dot: "bg-orange-400",
+  },
+  CAMPURAN: {
+    badge: "bg-purple-50 text-purple-600 ring-purple-100",
+    dot: "bg-purple-400",
+  },
 };
 
 const TAB_ACTIVE_STYLE = {
-  emerald: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:ring-emerald-800",
+  emerald:
+    "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-900/20 dark:text-emerald-400 dark:ring-emerald-800",
   blue: "bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-900/20 dark:text-blue-400 dark:ring-blue-800",
-  slate: "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:ring-slate-600",
-  amber: "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:ring-amber-800",
-  orange: "bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-900/20 dark:text-orange-400 dark:ring-orange-800",
-  purple: "bg-purple-50 text-purple-700 ring-1 ring-purple-200 dark:bg-purple-900/20 dark:text-purple-400 dark:ring-purple-800",
+  slate:
+    "bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:ring-slate-600",
+  amber:
+    "bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:ring-amber-800",
+  orange:
+    "bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-900/20 dark:text-orange-400 dark:ring-orange-800",
+  purple:
+    "bg-purple-50 text-purple-700 ring-1 ring-purple-200 dark:bg-purple-900/20 dark:text-purple-400 dark:ring-purple-800",
 };
 
 const itemsPerPage = 20;
 
 const formatRupiah = (num) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0 }).format(num);
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+  }).format(num);
 
 export default function MasterSampahPage() {
   const [loading, setLoading] = useState(true);
@@ -53,14 +87,19 @@ export default function MasterSampahPage() {
     try {
       setLoading(true);
       const token = localStorage.getItem("bs_token");
-      if (!token) { window.location.href = "/auth/login"; return; }
+      if (!token) {
+        window.location.href = "/auth/login";
+        return;
+      }
 
-      const res = await fetch("/api/users/admin/master-sampah?showAll=true", {
+      const res = await fetch("/api/master-data/master-sampah?showAll=true", {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          localStorage.clear(); window.location.href = "/auth/login"; return;
+          localStorage.clear();
+          window.location.href = "/auth/login";
+          return;
         }
         throw new Error("Gagal mengambil data");
       }
@@ -73,22 +112,38 @@ export default function MasterSampahPage() {
     }
   };
 
-  useEffect(() => { fetchData(); }, []);
-  useEffect(() => { setCurrentPage(1); }, [activeTab, searchTerm]);
+  useEffect(() => {
+    fetchData();
+  }, []);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchTerm]);
 
   const filteredData = allData
-    .filter((item) => activeTab === "SEMUA" || item.kategori_utama === activeTab)
-    .filter((item) =>
-      item.nama_barang.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.keterangan_pusat || "").toLowerCase().includes(searchTerm.toLowerCase())
+    .filter(
+      (item) => activeTab === "SEMUA" || item.kategori_utama === activeTab,
+    )
+    .filter(
+      (item) =>
+        item.nama_barang.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (item.keterangan_pusat || "")
+          .toLowerCase()
+          .includes(searchTerm.toLowerCase()),
     );
 
   const totalPages = Math.ceil(filteredData.length / itemsPerPage);
-  const paginatedData = filteredData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const paginatedData = filteredData.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage,
+  );
 
-  const handleEdit = (item) => { setEditData(item); setShowModal(true); };
+  const handleEdit = (item) => {
+    setEditData(item);
+    setShowModal(true);
+  };
   const handleModalClose = (shouldRefresh) => {
-    setShowModal(false); setEditData(null);
+    setShowModal(false);
+    setEditData(null);
     if (shouldRefresh) fetchData();
   };
 
@@ -105,11 +160,21 @@ export default function MasterSampahPage() {
               <div className="h-9 w-32 bg-slate-200 dark:bg-slate-700 rounded-xl" />
             </div>
             <div className="flex gap-2">
-              {[...Array(6)].map((_, i) => <div key={i} className="h-8 w-20 bg-slate-100 dark:bg-slate-800 rounded-lg" />)}
+              {[...Array(6)].map((_, i) => (
+                <div
+                  key={i}
+                  className="h-8 w-20 bg-slate-100 dark:bg-slate-800 rounded-lg"
+                />
+              ))}
             </div>
             <div className="h-10 bg-slate-100 dark:bg-slate-800 rounded-xl" />
             <div className="space-y-2">
-              {[...Array(6)].map((_, i) => <div key={i} className="h-14 bg-slate-100 dark:bg-slate-800 rounded-xl" />)}
+              {[...Array(6)].map((_, i) => (
+                <div
+                  key={i}
+                  className="h-14 bg-slate-100 dark:bg-slate-800 rounded-xl"
+                />
+              ))}
             </div>
           </div>
         </div>
@@ -120,7 +185,6 @@ export default function MasterSampahPage() {
   return (
     <DashboardLayout>
       <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-5">
-
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -137,7 +201,10 @@ export default function MasterSampahPage() {
             </div>
           </div>
           <button
-            onClick={() => { setEditData(null); setShowModal(true); }}
+            onClick={() => {
+              setEditData(null);
+              setShowModal(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold rounded-xl transition-all shadow-md shadow-emerald-600/20"
           >
             <Plus className="w-4 h-4" />
@@ -154,10 +221,11 @@ export default function MasterSampahPage() {
               <button
                 key={cat.value}
                 onClick={() => setActiveTab(cat.value)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-all ${isActive
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-all ${
+                  isActive
                     ? TAB_ACTIVE_STYLE[cat.color]
                     : "bg-slate-50 text-slate-500 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
-                  }`}
+                }`}
               >
                 <Icon className="w-3.5 h-3.5" />
                 {cat.label}
@@ -180,12 +248,15 @@ export default function MasterSampahPage() {
 
         {/* Data Display - Cards for Mobile, Table for Desktop */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-hidden shadow-sm">
-
           {paginatedData.length === 0 ? (
             <div className="py-20 text-center space-y-2">
               <Inbox className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-              <p className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">Data tidak ditemukan</p>
-              <p className="text-[11px] text-slate-400">Coba ubah filter atau kata kunci pencarian</p>
+              <p className="text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+                Data tidak ditemukan
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Coba ubah filter atau kata kunci pencarian
+              </p>
             </div>
           ) : (
             <>
@@ -201,7 +272,10 @@ export default function MasterSampahPage() {
                   { label: "Status", align: "" },
                   { label: "Aksi", align: "text-right" },
                 ].map((h, i) => (
-                  <span key={i} className={`text-[11px] font-semibold text-slate-400 uppercase tracking-wider ${h.align}`}>
+                  <span
+                    key={i}
+                    className={`text-[11px] font-semibold text-slate-400 uppercase tracking-wider ${h.align}`}
+                  >
                     {h.label}
                   </span>
                 ))}
@@ -210,7 +284,9 @@ export default function MasterSampahPage() {
               {/* Desktop Table Rows - Hidden on Mobile */}
               <div className="hidden md:block divide-y divide-slate-50 dark:divide-slate-800">
                 {paginatedData.map((item, index) => {
-                  const style = CATEGORY_STYLE[item.kategori_utama] || CATEGORY_STYLE.LAINNYA;
+                  const style =
+                    CATEGORY_STYLE[item.kategori_utama] ||
+                    CATEGORY_STYLE.LAINNYA;
                   return (
                     <div
                       key={item.id_barang}
@@ -221,7 +297,9 @@ export default function MasterSampahPage() {
                       </span>
 
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
+                        <div
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`}
+                        />
                         <span className="text-[13px] font-semibold text-slate-800 dark:text-white truncate">
                           {item.nama_barang}
                         </span>
@@ -244,10 +322,13 @@ export default function MasterSampahPage() {
                       </span>
 
                       <div>
-                        <span className={`inline-flex px-2 py-1 rounded-lg text-[10px] font-semibold ring-1 ${item.is_active
-                            ? "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400 dark:ring-emerald-800"
-                            : "bg-red-50 text-red-500 ring-red-100 dark:bg-red-900/20 dark:text-red-400 dark:ring-red-800"
-                          }`}>
+                        <span
+                          className={`inline-flex px-2 py-1 rounded-lg text-[10px] font-semibold ring-1 ${
+                            item.is_active
+                              ? "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-400 dark:ring-emerald-800"
+                              : "bg-red-50 text-red-500 ring-red-100 dark:bg-red-900/20 dark:text-red-400 dark:ring-red-800"
+                          }`}
+                        >
                           {item.is_active ? "Aktif" : "Non-aktif"}
                         </span>
                       </div>
@@ -269,7 +350,9 @@ export default function MasterSampahPage() {
               {/* Mobile Row Layout - Simplified horizontal rows */}
               <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
                 {paginatedData.map((item, index) => {
-                  const style = CATEGORY_STYLE[item.kategori_utama] || CATEGORY_STYLE.LAINNYA;
+                  const style =
+                    CATEGORY_STYLE[item.kategori_utama] ||
+                    CATEGORY_STYLE.LAINNYA;
                   return (
                     <div
                       key={item.id_barang}
@@ -281,7 +364,9 @@ export default function MasterSampahPage() {
                       </span>
 
                       {/* Dot indicator */}
-                      <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
+                      <div
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`}
+                      />
 
                       {/* Nama Barang + Keterangan - Flex grow */}
                       <div className="flex-1 min-w-0 pr-2">
@@ -299,15 +384,19 @@ export default function MasterSampahPage() {
                           {formatRupiah(item.harga_pusat)}
                         </span>
                         <span className="text-[9px] text-slate-400 block">
-                          ↓{formatRupiah(item.batas_bawah)} ↑{formatRupiah(item.batas_atas)}
+                          ↓{formatRupiah(item.batas_bawah)} ↑
+                          {formatRupiah(item.batas_atas)}
                         </span>
                       </div>
 
                       {/* Status */}
-                      <span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${item.is_active
-                          ? "bg-emerald-50 text-emerald-600"
-                          : "bg-red-50 text-red-500"
-                        }`}>
+                      <span
+                        className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${
+                          item.is_active
+                            ? "bg-emerald-50 text-emerald-600"
+                            : "bg-red-50 text-red-500"
+                        }`}
+                      >
                         {item.is_active ? "Aktif" : "Nonaktif"}
                       </span>
 
@@ -330,10 +419,17 @@ export default function MasterSampahPage() {
                   <p className="text-[11px] text-slate-400">
                     Menampilkan{" "}
                     <span className="font-semibold text-slate-600 dark:text-slate-300">
-                      {(currentPage - 1) * itemsPerPage + 1}–{Math.min(currentPage * itemsPerPage, filteredData.length)}
+                      {(currentPage - 1) * itemsPerPage + 1}–
+                      {Math.min(
+                        currentPage * itemsPerPage,
+                        filteredData.length,
+                      )}
                     </span>{" "}
                     dari{" "}
-                    <span className="font-semibold text-slate-600 dark:text-slate-300">{filteredData.length}</span> data
+                    <span className="font-semibold text-slate-600 dark:text-slate-300">
+                      {filteredData.length}
+                    </span>{" "}
+                    data
                   </p>
                   <div className="flex items-center gap-2">
                     <button
@@ -347,7 +443,9 @@ export default function MasterSampahPage() {
                       {currentPage} / {totalPages}
                     </span>
                     <button
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      onClick={() =>
+                        setCurrentPage((p) => Math.min(totalPages, p + 1))
+                      }
                       disabled={currentPage === totalPages}
                       className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
                     >

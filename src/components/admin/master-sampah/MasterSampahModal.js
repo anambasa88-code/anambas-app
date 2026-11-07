@@ -106,8 +106,8 @@ export default function MasterSampahModal({ isOpen, onClose, editData, defaultKa
     try {
       const token = localStorage.getItem("bs_token");
       const url = editData
-        ? `/api/users/admin/master-sampah/${editData.id_barang}`
-        : "/api/users/admin/master-sampah";
+        ? `/api/master-data/master-sampah/${editData.id_barang}`
+        : "/api/master-data/master-sampah";
       const method = editData ? "PATCH" : "POST";
 
       const res = await fetch(url, {

@@ -4,7 +4,11 @@ import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { X, User, CreditCard, Users, Building2 } from "lucide-react";
 
-export default function TambahPetugasModal({ isOpen, onClose, editData = null }) {
+export default function TambahPetugasModal({
+  isOpen,
+  onClose,
+  editData = null,
+}) {
   const [form, setForm] = useState({
     nama_lengkap: "",
     jenis_kelamin: "LAKI_LAKI",
@@ -28,7 +32,12 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
         });
         setSelectedUnitName(editData.unit?.nama_unit || "Tidak ada unit");
       } else {
-        setForm({ nama_lengkap: "", jenis_kelamin: "LAKI_LAKI", unit_id: "", nik: "" });
+        setForm({
+          nama_lengkap: "",
+          jenis_kelamin: "LAKI_LAKI",
+          unit_id: "",
+          nik: "",
+        });
         setSelectedUnitName("");
       }
     }
@@ -99,8 +108,16 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
     try {
       const token = localStorage.getItem("bs_token");
       const method = editData ? "PUT" : "POST";
-      const url = "/api/users/admin/daftar-petugas";
-      const payload = editData ? { ...form, id_user: editData.id_user } : form;
+      const url = editData
+        ? `/api/users/petugas/${editData.id_user}`
+        : "/api/users/petugas";
+      const payload = editData
+        ? {
+            nama_lengkap: form.nama_lengkap,
+            jenis_kelamin: form.jenis_kelamin,
+            nik: form.nik,
+          }
+        : form;
 
       const res = await fetch(url, {
         method,
@@ -116,7 +133,9 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
         throw new Error(errData.error || "Gagal menyimpan data");
       }
 
-      toast.success(editData ? "Petugas berhasil diupdate" : "Petugas berhasil ditambahkan");
+      toast.success(
+        editData ? "Petugas berhasil diupdate" : "Petugas berhasil ditambahkan",
+      );
       onClose(true);
     } catch (err) {
       toast.error(err.message || "Terjadi kesalahan");
@@ -129,7 +148,10 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => onClose(false)} />
+      <div
+        className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+        onClick={() => onClose(false)}
+      />
 
       <div
         ref={modalRef}
@@ -159,7 +181,10 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+        <form
+          onSubmit={handleSubmit}
+          className="p-5 space-y-4 max-h-[70vh] overflow-y-auto"
+        >
           {/* Nama Lengkap */}
           <div>
             <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-2">
@@ -169,7 +194,9 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
             <input
               type="text"
               value={form.nama_lengkap}
-              onChange={(e) => setForm({ ...form, nama_lengkap: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, nama_lengkap: e.target.value })
+              }
               className="w-full px-3 py-2.5 text-[13px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all"
               placeholder="Masukkan nama lengkap"
               required
@@ -189,7 +216,9 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
                   name="jenis_kelamin"
                   value="LAKI_LAKI"
                   checked={form.jenis_kelamin === "LAKI_LAKI"}
-                  onChange={(e) => setForm({ ...form, jenis_kelamin: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, jenis_kelamin: e.target.value })
+                  }
                   className="peer sr-only"
                 />
                 <div className="px-3 py-2.5 text-[13px] border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer transition-all peer-checked:border-emerald-500 peer-checked:bg-emerald-50 dark:peer-checked:bg-emerald-900/20 peer-checked:text-emerald-700 dark:peer-checked:text-emerald-400 text-center">
@@ -202,7 +231,9 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
                   name="jenis_kelamin"
                   value="PEREMPUAN"
                   checked={form.jenis_kelamin === "PEREMPUAN"}
-                  onChange={(e) => setForm({ ...form, jenis_kelamin: e.target.value })}
+                  onChange={(e) =>
+                    setForm({ ...form, jenis_kelamin: e.target.value })
+                  }
                   className="peer sr-only"
                 />
                 <div className="px-3 py-2.5 text-[13px] border border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer transition-all peer-checked:border-emerald-500 peer-checked:bg-emerald-50 dark:peer-checked:bg-emerald-900/20 peer-checked:text-emerald-700 dark:peer-checked:text-emerald-400 text-center">
@@ -262,7 +293,9 @@ export default function TambahPetugasModal({ isOpen, onClose, editData = null })
               }`}
             />
             {form.nik && !validateNIK(form.nik) && (
-              <p className="text-[10px] text-red-500 mt-1">NIK harus tepat 16 digit</p>
+              <p className="text-[10px] text-red-500 mt-1">
+                NIK harus tepat 16 digit
+              </p>
             )}
             {form.nik && form.nik.length > 0 && validateNIK(form.nik) && (
               <p className="text-[10px] text-emerald-500 mt-1">NIK valid ✓</p>
