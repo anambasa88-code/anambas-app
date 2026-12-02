@@ -36,7 +36,16 @@ export async function listMasterSampah(params: ListMasterSampahQuery) {
 
   const conditions = [];
   if (!showAll) conditions.push(eq(masterSampah.is_active, true));
-  if (category) conditions.push(eq(masterSampah.kategori_utama, category));
+
+  // Filter kategori langsung di SQL jika bukan "SEMUA"
+  // Casting tipe variabel `category` ke `string` agar TypeScript mengizinkan perbandingan dengan "SEMUA"
+  const selectedCategory = category as string | undefined;
+
+  if (selectedCategory && selectedCategory !== "SEMUA") {
+    conditions.push(eq(masterSampah.kategori_utama, category as any));
+  }
+
+  // Filter pencarian teks langsung di SQL
   if (search) {
     const term = `%${search}%`;
     conditions.push(
@@ -46,6 +55,7 @@ export async function listMasterSampah(params: ListMasterSampahQuery) {
       )!,
     );
   }
+
   const where = conditions.length ? and(...conditions) : undefined;
 
   const baseSelect = {
@@ -79,6 +89,7 @@ export async function listMasterSampah(params: ListMasterSampahQuery) {
 
   query.where(where);
   query.orderBy(asc(masterSampah.kategori_utama), asc(masterSampah.nama_barang));
+
   if (limit > 0) {
     query.limit(limit).offset((page - 1) * limit);
   }
@@ -94,33 +105,41 @@ export async function listMasterSampah(params: ListMasterSampahQuery) {
   return { data, total, page, limit };
 }
 
-export async function getMasterSampahById(barangId: number, unitId?: number) {
-  const rows = await db
-    .select({
-      id_barang: masterSampah.id_barang,
-      kategori_utama: masterSampah.kategori_utama,
-      nama_barang: masterSampah.nama_barang,
-      keterangan_pusat: masterSampah.keterangan_pusat,
-      harga_pusat: masterSampah.harga_pusat,
-      batas_atas: masterSampah.batas_atas,
-      batas_bawah: masterSampah.batas_bawah,
-      is_active: masterSampah.is_active,
-      harga_lokal: unitId ? hargaLokalUnit.harga_lokal : masterSampah.harga_pusat,
-    })
-    .from(masterSampah)
-    .leftJoin(
-      hargaLokalUnit,
-      unitId
-        ? and(
-            eq(hargaLokalUnit.barang_id, masterSampah.id_barang),
-            eq(hargaLokalUnit.bank_sampah_id, unitId),
-          )
-        : undefined,
-    )
-    .where(eq(masterSampah.id_barang, barangId))
-    .limit(1);
+export async function getMasterSampahById(id: number, unitId?: number) {
+  const baseSelect = {
+    id_barang: masterSampah.id_barang,
+    kategori_utama: masterSampah.kategori_utama,
+    nama_barang: masterSampah.nama_barang,
+    keterangan_pusat: masterSampah.keterangan_pusat,
+    harga_pusat: masterSampah.harga_pusat,
+    batas_atas: masterSampah.batas_atas,
+    batas_bawah: masterSampah.batas_bawah,
+    is_active: masterSampah.is_active,
+  };
 
-  const row = rows[0];
-  if (!row) throw new NotFoundError("Barang tidak ditemukan");
-  return transform(row);
+  const query = db
+    .select(
+      unitId
+        ? { ...baseSelect, harga_lokal: hargaLokalUnit.harga_lokal }
+        : { ...baseSelect, harga_lokal: masterSampah.harga_pusat },
+    )
+    .from(masterSampah);
+
+  if (unitId) {
+    query.leftJoin(
+      hargaLokalUnit,
+      and(
+        eq(hargaLokalUnit.barang_id, masterSampah.id_barang),
+        eq(hargaLokalUnit.bank_sampah_id, unitId),
+      ),
+    );
+  }
+
+  const [item] = await query.where(eq(masterSampah.id_barang, id)).limit(1);
+
+  if (!item) {
+    throw new NotFoundError("Data master sampah tidak ditemukan");
+  }
+
+  return transform(item);
 }

@@ -7,7 +7,7 @@ export const kategoriUtamaSchema = z.enum(kategoriUtamaValues);
 export const listMasterSampahQuerySchema = z.object({
   showAll: z.coerce.boolean().default(false),
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(0).max(500).default(20),
+  limit: z.coerce.number().int().min(0).max(1000).default(500),
   search: z.string().trim().optional().default(""),
   category: kategoriUtamaSchema.optional(),
   unitId: z.coerce.number().int().positive().optional(),

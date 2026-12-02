@@ -3,20 +3,26 @@ import { Pool } from 'pg';
 import { attachDatabasePool } from '@vercel/functions';
 import * as schema from './schema';
 
-const globalForDb = globalThis as unknown as { __pgPool?: Pool };
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL tidak ditemukan di environment variables.');
+}
+
+const globalForDb = globalThis as unknown as {
+  __pgPool?: Pool;
+};
 
 const pool =
   globalForDb.__pgPool ??
   new Pool({
     connectionString: process.env.DATABASE_URL,
-    max: 5,
+    max: 1,
     idleTimeoutMillis: 5_000,
     connectionTimeoutMillis: 10_000,
   });
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForDb.__pgPool = pool;
-}
+
+globalForDb.__pgPool = pool;
+
 
 attachDatabasePool(pool);
 
