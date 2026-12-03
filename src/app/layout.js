@@ -39,8 +39,7 @@ export default function RootLayout({ children }) {
         <SyncInit />
         <OfflineBanner />
         
-        {/* Tambahkan pembungkus utama ini dengan padding top agar responsif di HP vertikal */}
-        <main className="flex-1 w-full pt-12 md:pt-14 isolation-auto">
+        <main className="flex-1 w-full isolation-auto">
           {children}
         </main>
 

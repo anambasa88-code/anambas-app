@@ -8,6 +8,7 @@ export const adminDashboardQuerySchema = z
   .object({
     startDate: dateOnly.optional(),
     endDate: dateOnly.optional(),
+    granularity: z.enum(["day", "week", "month"]).default("day"),
   })
   .refine(
     (q) => !q.startDate || !q.endDate || q.startDate <= q.endDate,

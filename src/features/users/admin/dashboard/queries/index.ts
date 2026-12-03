@@ -29,11 +29,20 @@ type UnitAggregate = {
   saldo_aktif: number;
 };
 
+export type TrendItem = {
+  periode: string; // Format YYYY-MM-DD (WIB)
+  total_kg: number;
+  total_rp: number;
+  total_setor: number;
+  total_tarik_rp: number;
+};
+
 export type AdminGlobalSummaryResult = {
   global: Omit<UnitAggregate, "unit_id" | "nama_unit"> & {
     sampah_terkumpul: SampahTerkumpulItem[];
   };
   per_unit: UnitAggregate[];
+  trend: TrendItem[];
 };
 
 export async function getAdminGlobalSummary(
@@ -42,69 +51,117 @@ export async function getAdminGlobalSummary(
   const dateFilterTs = buildDateFilter("ts.waktu", opts.startDate, opts.endDate);
   const dateFilterTt = buildDateFilter("tt.waktu", opts.startDate, opts.endDate);
 
-  const [units, userRes, setorRes, tarikRes, detailRes, sampahTerkumpul] =
-    await Promise.all([
-      db
-        .select({
-          id_unit: unitBankSampah.id_unit,
-          nama_unit: unitBankSampah.nama_unit,
-        })
-        .from(unitBankSampah)
-        .orderBy(unitBankSampah.id_unit),
-      db.execute<{
-        bank_sampah_id: number | null;
-        jenis_kelamin: string | null;
-        count_user: number;
-        sum_saldo: string;
-      }>(sql`
-        SELECT bank_sampah_id, jenis_kelamin,
-               COUNT(id_user)::int AS count_user, SUM(total_saldo) AS sum_saldo
-        FROM users
-        WHERE peran = 'NASABAH'
-        GROUP BY bank_sampah_id, jenis_kelamin
-      `),
-      db.execute<{
-        bank_sampah_id: number | null;
-        metode_bayar: string;
-        count_setor: number;
-        sum_rp: string;
-      }>(sql`
-        SELECT u.bank_sampah_id, ts.metode_bayar,
-               COUNT(ts.id_setor)::int AS count_setor, SUM(ts.total_rp) AS sum_rp
-        FROM transaksi_setor ts
-        JOIN users u ON ts.nasabah_id = u.id_user
-        WHERE ts.is_cancelled = false${dateFilterTs}
-        GROUP BY u.bank_sampah_id, ts.metode_bayar
-      `),
-      db.execute<{
-        bank_sampah_id: number | null;
-        count_tarik: number;
-        sum_tarik: string;
-      }>(sql`
-        SELECT u.bank_sampah_id,
-               COUNT(tt.id_tarik)::int AS count_tarik, SUM(tt.jumlah_tarik) AS sum_tarik
-        FROM transaksi_tarik tt
-        JOIN users u ON tt.nasabah_id = u.id_user
-        WHERE tt.status != 'DIBATALKAN'${dateFilterTt}
-        GROUP BY u.bank_sampah_id
-      `),
-      db.execute<{
-        bank_sampah_id: number | null;
-        tipe_setoran: string;
-        kategori_utama: string;
-        sum_berat: string;
-      }>(sql`
-        SELECT u.bank_sampah_id, ds.tipe_setoran, ms.kategori_utama,
-               SUM(ds.berat) AS sum_berat
-        FROM detail_setor ds
-        JOIN transaksi_setor ts ON ds.setor_id = ts.id_setor
-        JOIN users u ON ts.nasabah_id = u.id_user
-        JOIN master_sampah ms ON ds.barang_id = ms.id_barang
-        WHERE ts.is_cancelled = false${dateFilterTs}
-        GROUP BY u.bank_sampah_id, ds.tipe_setoran, ms.kategori_utama
-      `),
-      fetchSampahTerkumpul(opts),
-    ]);
+  const truncUnit =
+    opts.granularity === "month"
+      ? sql.raw("'month'")
+      : opts.granularity === "week"
+        ? sql.raw("'week'")
+        : sql.raw("'day'");
+
+  const [
+    units,
+    userRes,
+    setorRes,
+    tarikRes,
+    detailRes,
+    sampahTerkumpul,
+    trendSetorRes,
+    trendTarikRes,
+  ] = await Promise.all([
+    db
+      .select({
+        id_unit: unitBankSampah.id_unit,
+        nama_unit: unitBankSampah.nama_unit,
+      })
+      .from(unitBankSampah)
+      .orderBy(unitBankSampah.id_unit),
+    db.execute<{
+      bank_sampah_id: number | null;
+      jenis_kelamin: string | null;
+      count_user: number;
+      sum_saldo: string;
+    }>(sql`
+      SELECT bank_sampah_id, jenis_kelamin,
+             COUNT(id_user)::int AS count_user, SUM(total_saldo) AS sum_saldo
+      FROM users
+      WHERE peran = 'NASABAH'
+      GROUP BY bank_sampah_id, jenis_kelamin
+    `),
+    db.execute<{
+      bank_sampah_id: number | null;
+      metode_bayar: string;
+      count_setor: number;
+      sum_rp: string;
+    }>(sql`
+      SELECT u.bank_sampah_id, ts.metode_bayar,
+             COUNT(ts.id_setor)::int AS count_setor, SUM(ts.total_rp) AS sum_rp
+      FROM transaksi_setor ts
+      JOIN users u ON ts.nasabah_id = u.id_user
+      WHERE ts.is_cancelled = false${dateFilterTs}
+      GROUP BY u.bank_sampah_id, ts.metode_bayar
+    `),
+    db.execute<{
+      bank_sampah_id: number | null;
+      count_tarik: number;
+      sum_tarik: string;
+    }>(sql`
+      SELECT u.bank_sampah_id,
+             COUNT(tt.id_tarik)::int AS count_tarik, SUM(tt.jumlah_tarik) AS sum_tarik
+      FROM transaksi_tarik tt
+      JOIN users u ON tt.nasabah_id = u.id_user
+      WHERE tt.status != 'DIBATALKAN'${dateFilterTt}
+      GROUP BY u.bank_sampah_id
+    `),
+    db.execute<{
+      bank_sampah_id: number | null;
+      tipe_setoran: string;
+      kategori_utama: string;
+      sum_berat: string;
+    }>(sql`
+      SELECT u.bank_sampah_id, ds.tipe_setoran, ms.kategori_utama,
+             SUM(ds.berat) AS sum_berat
+      FROM detail_setor ds
+      JOIN transaksi_setor ts ON ds.setor_id = ts.id_setor
+      JOIN users u ON ts.nasabah_id = u.id_user
+      JOIN master_sampah ms ON ds.barang_id = ms.id_barang
+      WHERE ts.is_cancelled = false${dateFilterTs}
+      GROUP BY u.bank_sampah_id, ds.tipe_setoran, ms.kategori_utama
+    `),
+    fetchSampahTerkumpul(opts),
+    db.execute<{
+      periode: string;
+      total_kg: string;
+      total_rp: string;
+      total_setor: number;
+    }>(sql`
+      SELECT
+        TO_CHAR(DATE_TRUNC(${truncUnit}, ts.waktu AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD') AS periode,
+        COALESCE(SUM(ds_agg.berat_setor), 0) AS total_kg,
+        COALESCE(SUM(ts.total_rp), 0) AS total_rp,
+        COUNT(ts.id_setor)::int AS total_setor
+      FROM transaksi_setor ts
+      LEFT JOIN (
+        SELECT setor_id, SUM(berat) AS berat_setor
+        FROM detail_setor
+        GROUP BY setor_id
+      ) ds_agg ON ds_agg.setor_id = ts.id_setor
+      WHERE ts.is_cancelled = false${dateFilterTs}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `),
+    db.execute<{
+      periode: string;
+      total_tarik_rp: string;
+    }>(sql`
+      SELECT
+        TO_CHAR(DATE_TRUNC(${truncUnit}, tt.waktu AT TIME ZONE 'Asia/Jakarta'), 'YYYY-MM-DD') AS periode,
+        COALESCE(SUM(tt.jumlah_tarik), 0) AS total_tarik_rp
+      FROM transaksi_tarik tt
+      WHERE tt.status != 'DIBATALKAN'${dateFilterTt}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `),
+  ]);
 
   const unitMap = new Map<number, UnitAggregate>();
   const unitGenderMap = new Map<number, Record<string, number>>();
@@ -239,8 +296,40 @@ export async function getAdminGlobalSummary(
     ),
   }));
 
+  const trendMap = new Map<string, TrendItem>();
+
+  for (const row of trendSetorRes.rows) {
+    trendMap.set(row.periode, {
+      periode: row.periode,
+      total_kg: toNum(row.total_kg),
+      total_rp: toNum(row.total_rp),
+      total_setor: toNum(row.total_setor),
+      total_tarik_rp: 0,
+    });
+  }
+
+  for (const row of trendTarikRes.rows) {
+    const existing = trendMap.get(row.periode);
+    if (existing) {
+      existing.total_tarik_rp = toNum(row.total_tarik_rp);
+    } else {
+      trendMap.set(row.periode, {
+        periode: row.periode,
+        total_kg: 0,
+        total_rp: 0,
+        total_setor: 0,
+        total_tarik_rp: toNum(row.total_tarik_rp),
+      });
+    }
+  }
+
+  const trend = Array.from(trendMap.values()).sort((a, b) =>
+    a.periode.localeCompare(b.periode),
+  );
+
   return {
     global: { ...globalData, sampah_terkumpul: sampahTerkumpul },
     per_unit,
+    trend,
   };
 }

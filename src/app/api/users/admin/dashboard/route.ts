@@ -16,6 +16,7 @@ export async function GET(request: Request) {
     const opts = adminDashboardQuerySchema.parse({
       startDate: searchParams.get("startDate") ?? undefined,
       endDate: searchParams.get("endDate") ?? undefined,
+      granularity: searchParams.get("granularity") ?? undefined,
     });
 
     const data = await getAdminGlobalSummary(opts);

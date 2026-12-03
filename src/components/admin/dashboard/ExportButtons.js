@@ -1,27 +1,28 @@
 "use client";
+
 import { FileSpreadsheet, FileText } from "lucide-react";
 
-export default function ExportButtons({ 
-  data, 
-  exportRef, 
-  filters, 
-  activeTab 
-}) {
+export default function ExportButtons({ exportRef }) {
   return (
-    <div className="flex gap-2">
+    <div className="inline-flex items-center gap-1.5">
       <button
+        type="button"
         onClick={() => exportRef.current?.generateExcel()}
-        className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-emerald-600/20 active:scale-[0.98]"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-emerald-50/70 hover:text-emerald-700 hover:border-emerald-200/80 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400 transition-colors shadow-2xs"
+        title="Unduh laporan format Excel (.xlsx)"
       >
-        <FileSpreadsheet className="w-4 h-4" />
-        Export Excel
+        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        <span>Excel</span>
       </button>
+
       <button
+        type="button"
         onClick={() => exportRef.current?.generatePDF()}
-        className="flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-red-600/20 active:scale-[0.98]"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-red-50/70 hover:text-red-700 hover:border-red-200/80 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors shadow-2xs"
+        title="Unduh laporan format PDF (.pdf)"
       >
-        <FileText className="w-4 h-4" />
-        Export PDF
+        <FileText className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />
+        <span>PDF</span>
       </button>
     </div>
   );

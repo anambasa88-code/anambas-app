@@ -1,39 +1,54 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import {
-  LayoutDashboard,
-  History,
-  Users,
-  Wallet,
-  LogOut,
-  X,
-  Recycle,
-  Building2,
-  Scale,
-} from "lucide-react";
+import { LayoutDashboard, History, Users, Wallet, LogOut, X, Recycle, Building2, Scale, PanelLeftClose, PanelLeftOpen, MapPin, } from "lucide-react";
 
 const MENU_BY_ROLE = {
   NASABAH: [
-    { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/nasabah/dashboard", },
-    { icon: History, label: "Riwayat", href: "/dashboard/nasabah/riwayat" },
-    { icon: Scale, label: "Koreksi Saldo", href: "/dashboard/nasabah/saldo-adjustments" },
+    {
+      group: "Menu Utama",
+      items: [
+        { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/nasabah/dashboard" },
+        { icon: History, label: "Riwayat", href: "/dashboard/nasabah/riwayat" },
+        { icon: Scale, label: "Koreksi Saldo", href: "/dashboard/nasabah/saldo-adjustments" },
+      ],
+    },
   ],
-
   PETUGAS: [
-    { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/petugas/dashboard", },
-    { icon: Users, label: "Daftar Nasabah", href: "/dashboard/petugas/daftar-nasabah", },
-    { icon: Wallet, label: "Harga Lokal", href: "/dashboard/petugas/harga-lokal", },
-    { icon: History, label: "Riwayat Transaksi", href: "/dashboard/petugas/transaksi", },
-    { icon: Scale, label: "Riwayat Koreksi Saldo", href: "/dashboard/petugas/saldo-adjustments", },
+    {
+      group: "Operasional",
+      items: [
+        { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/petugas/dashboard" },
+        { icon: Users, label: "Daftar Nasabah", href: "/dashboard/petugas/daftar-nasabah" },
+        { icon: History, label: "Riwayat Transaksi", href: "/dashboard/petugas/transaksi" },
+      ],
+    },
+    {
+      group: "Pengaturan",
+      items: [
+        { icon: Wallet, label: "Harga Lokal", href: "/dashboard/petugas/harga-lokal" },
+        { icon: Scale, label: "Koreksi Saldo", href: "/dashboard/petugas/saldo-adjustments" },
+      ],
+    },
   ],
   ADMIN: [
-    { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/admin/dashboard", },
-    { icon: Users, label: "Daftar Petugas", href: "/dashboard/admin/daftar-petugas", },
-    { icon: Recycle, label: "Master Sampah", href: "/dashboard/admin/master-sampah", },
-    { icon: Building2, label: "Unit Bank Sampah", href: "/dashboard/admin/unit-bank-sampah", },
+    {
+      group: "Ringkasan",
+      items: [
+        { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard/admin/dashboard" },
+      ],
+    },
+    {
+      group: "Manajemen Data",
+      items: [
+        { icon: Users, label: "Daftar Petugas", href: "/dashboard/admin/daftar-petugas" },
+        { icon: Recycle, label: "Master Sampah", href: "/dashboard/admin/master-sampah" },
+        { icon: Building2, label: "Unit Bank Sampah", href: "/dashboard/admin/unit-bank-sampah" },
+      ],
+    },
   ],
 };
 
@@ -44,8 +59,9 @@ export default function Sidebar({
   profile = {},
 }) {
   const pathname = usePathname();
-  const { fullName, username, role, unitName } = profile;
-  const menuItems = MENU_BY_ROLE[role] || [];
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const { fullName, role, unitName } = profile;
+  const menuGroups = MENU_BY_ROLE[role] || [];
 
   const handleLogout = () => {
     toast.warning("Yakin ingin keluar?", {
@@ -60,109 +76,194 @@ export default function Sidebar({
           }, 300);
         },
       },
-      cancel: { label: "Batal", onClick: () => { } },
+      cancel: { label: "Batal", onClick: () => {} },
       duration: 5000,
     });
   };
 
+  const collapsed = !isMobile && isCollapsed;
+
   const sidebarClasses = isMobile
-    ? `w-64 h-full bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 flex flex-col shadow-xl transform transition-transform duration-300 ${isOpen ? "translate-x-0" : "-translate-x-full"}`
-    : "w-64 h-screen bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 flex flex-col sticky top-0";
+    ? `w-56 h-full bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col shadow-xl transform transition-transform duration-300 ${
+        isOpen ? "translate-x-0" : "-translate-x-full"
+      }`
+    : `${
+        collapsed ? "w-[66px]" : "w-56"
+      } h-screen bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 flex flex-col sticky top-0 shrink-0 transition-all duration-200`;
+
+  const initials = fullName
+    ? fullName
+        .split(" ")
+        .map((n) => n[0])
+        .slice(0, 2)
+        .join("")
+        .toUpperCase()
+    : "U";
 
   return (
     <aside className={sidebarClasses}>
-      {/* Logo & Unit Name */}
-      <div className="p-4 border-b border-gray-200 dark:border-slate-800">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center flex-shrink-0">
-              <Recycle className="w-5 h-5 text-white" />
-            </div>
+      {/* Brand Header */}
+      <div className="h-14 px-3.5 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0 p-1">
+            <img
+              src="/logos/anambas-logo.avif"
+              alt="Logo Bank Sampah"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          {!collapsed && (
             <div className="min-w-0">
-              <h2 className="text-[13px] font-bold text-slate-800 dark:text-white leading-tight truncate">
-                {/* ✅ Nama unit dinamis */}
+              <h2 className="text-[12.5px] font-bold text-slate-900 dark:text-white leading-none truncate">
                 {unitName || "Bank Sampah"}
               </h2>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                Sistem Pengelolaan
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 truncate">
+                Anambas Digital
               </p>
             </div>
-          </div>
-          {isMobile && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex-shrink-0"
-            >
-              <X className="w-4 h-4 text-slate-500" />
-            </button>
           )}
         </div>
-      </div>
 
-      {/* User Info */}
-      <div className="p-4 border-b border-gray-200 dark:border-slate-800">
-        {fullName ? (
-          <div className="space-y-0.5">
-            <p
-              className="text-[13px] font-bold text-slate-800 dark:text-white truncate"
-              title={fullName}
-            >
-              {fullName}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {username}
-            </p>
-            <div className="flex items-center justify-between mt-2">
-              <span className="px-2 py-0.5 text-[9px] font-bold bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 rounded-md uppercase tracking-wider">
-                {role}
-              </span>
-              <div className="flex items-center gap-1 text-[10px] text-slate-400">
-                <Building2 className="w-3 h-3" />
-                <span className="truncate max-w-[100px] italic">
-                  {unitName || "Unit Pusat"}
-                </span>
-              </div>
-            </div>
-          </div>
+        {/* Tombol Collapse Desktop / Close Mobile */}
+        {isMobile ? (
+          <button
+            onClick={onClose}
+            className="p-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
         ) : (
-          <div className="space-y-2 animate-pulse">
-            <div className="h-4 w-36 bg-slate-100 dark:bg-slate-800 rounded" />
-            <div className="h-3 w-24 bg-slate-100 dark:bg-slate-800 rounded" />
-            <div className="h-3 w-28 bg-slate-100 dark:bg-slate-800 rounded mt-2" />
-          </div>
+          !collapsed && (
+            <button
+              onClick={() => setIsCollapsed(true)}
+              title="Perkecil sidebar"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5" />
+            </button>
+          )
         )}
       </div>
 
-      {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-        {menuItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = pathname === item.href;
-          return (
-            <a
-              key={item.href}
-              href={item.href}
-              onClick={isMobile ? onClose : undefined}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all text-[13px] ${isActive
-                  ? "bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-semibold"
-                  : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium"
-                }`}
-            >
-              <Icon className="w-4 h-4 flex-shrink-0" />
-              {item.label}
-            </a>
-          );
-        })}
-      </nav>
+      {/* Tombol Expand saat mode collapsed */}
+      {collapsed && (
+        <div className="pt-2.5 flex justify-center">
+          <button
+            onClick={() => setIsCollapsed(false)}
+            title="Perluas sidebar"
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-      {/* Logout */}
-      <div className="p-3 border-t border-gray-200 dark:border-slate-800">
+      {/* Navigation Menu */}
+      <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+        {menuGroups.map((group) => (
+          <div key={group.group}>
+            {!collapsed && (
+              <p className="px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {group.group}
+              </p>
+            )}
+            <nav className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    onClick={isMobile ? onClose : undefined}
+                    className={`flex items-center ${
+                      collapsed ? "justify-center px-0 py-2" : "gap-2.5 px-2.5 py-1.5"
+                    } rounded-lg text-[12.5px] transition-all ${
+                      isActive
+                        ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold ring-1 ring-slate-200/80 dark:ring-slate-700"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200 font-medium"
+                    }`}
+                  >
+                    <Icon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-slate-400 dark:text-slate-500"
+                      }`}
+                    />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom Area: Wilayah Card + User Profile + Logout */}
+      <div className="p-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
+        {/* Info Card (pengisi proporsi seperti kartu Plan di referensi SaaS) */}
+        {!collapsed && (
+          <div className="p-2.5 rounded-lg bg-gradient-to-br from-emerald-50/80 to-slate-50 dark:from-emerald-950/30 dark:to-slate-900 border border-emerald-200/50 dark:border-emerald-800/40">
+            <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+              <MapPin className="w-3 h-3 shrink-0" />
+              <span className="text-[10px] font-semibold uppercase tracking-wider">
+                Wilayah Kerja
+              </span>
+            </div>
+            <p className="text-[11px] font-medium text-slate-700 dark:text-slate-300 mt-1 truncate">
+              {unitName || "Kab. Kepulauan Anambas"}
+            </p>
+          </div>
+        )}
+
+        {/* User Profile */}
+        {fullName ? (
+          <div
+            className={`flex items-center ${
+              collapsed ? "justify-center p-1.5" : "gap-2 p-1.5"
+            } rounded-lg bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60`}
+          >
+            <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] font-bold shrink-0">
+              {initials}
+            </div>
+            {!collapsed && (
+              <div className="min-w-0 flex-1">
+                <p
+                  className="text-[11.5px] font-semibold text-slate-800 dark:text-white truncate leading-tight"
+                  title={fullName}
+                >
+                  {fullName}
+                </p>
+                <p className="text-[9.5px] font-medium text-emerald-600 dark:text-emerald-400 uppercase mt-0.5 truncate">
+                  {role}
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 p-1.5 animate-pulse">
+            <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 shrink-0" />
+            {!collapsed && (
+              <div className="space-y-1 flex-1">
+                <div className="h-2.5 w-20 bg-slate-200 dark:bg-slate-800 rounded" />
+                <div className="h-2 w-12 bg-slate-100 dark:bg-slate-800 rounded" />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Logout */}
         <button
           onClick={handleLogout}
-          className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-all text-[13px] font-medium"
+          title={collapsed ? "Keluar Akun" : undefined}
+          className={`w-full flex items-center ${
+            collapsed ? "justify-center px-0 py-1.5" : "gap-2 px-2 py-1.5"
+          } rounded-lg text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50/80 dark:hover:bg-red-950/30 transition-colors text-[11.5px] font-medium`}
         >
-          <LogOut className="w-4 h-4" />
-          Keluar
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          {!collapsed && <span>Keluar</span>}
         </button>
       </div>
     </aside>

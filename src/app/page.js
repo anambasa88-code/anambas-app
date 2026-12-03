@@ -4,7 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import Marquee from "react-fast-marquee";
-import { Recycle, Scale, Wallet, Instagram, CheckCircle } from "lucide-react";
+import CaraKerja from "@/components/CaraKerja";
+import ProsedurDetail from "@/components/ProsedurDetail";
+import KontakBankSampah from "@/components/KontakBankSampah";
+import { Instagram, CheckCircle, ExternalLink } from "lucide-react";
 
 export default function LandingPage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -12,8 +15,14 @@ export default function LandingPage() {
   return (
     <div className="bg-white text-slate-700">
       {/* ===== NAVBAR PREMIUM ===== */}
-      <header className="sticky top-0 z-50">
-        <div className="bg-white/60 backdrop-blur-xl shadow-[0_4px_30px_rgba(0,0,0,0.06)] border-b border-white/40">
+      <header
+        className="sticky top-0 z-50 w-full"
+        style={{ marginTop: 0, marginBottom: 0 }}
+      >
+        <div
+          className="bg-white/60 backdrop-blur-xl shadow-[0_4px_30px_rgba(0,0,0,0.06)] border-b border-white/40"
+          style={{ margin: 0, padding: 0 }}
+        >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
             {/* LOGO AREA */}
             <Link href="/" className="flex items-center gap-4 group">
@@ -22,17 +31,17 @@ export default function LandingPage() {
                 alt="Parongpong"
                 width={42}
                 height={42}
-                className="object-contain transition-all duration-300 group-hover:scale-110"
+                className="object-contain transition-all duration-300 group-hover:scale-110 flex-shrink-0"
               />
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-800">
-                Bank Sampah Anambas
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-800 whitespace-nowrap">
+                Dashboard Bank Sampah Anambas
               </h1>
               <Image
                 src="/logos/anambas.png"
                 alt="Anambas Foundation"
                 width={42}
                 height={42}
-                className="object-contain transition-all duration-300 group-hover:scale-110"
+                className="object-contain transition-all duration-300 group-hover:scale-110 flex-shrink-0"
               />
             </Link>
 
@@ -42,7 +51,7 @@ export default function LandingPage() {
                 href="/auth/login"
                 className="px-6 py-2.5 rounded-full font-semibold text-white bg-[#1D293D] hover:bg-[#233049] transition-all"
               >
-                Login
+                Mulai Menabung Sekarang
               </Link>
             </div>
 
@@ -90,83 +99,77 @@ export default function LandingPage() {
                 href="/auth/login"
                 className="bg-white text-center text-slate-700 border border-slate-300 py-2 rounded-xl"
               >
-                Login
+                Mulai Menabung Sekarang
               </Link>
             </div>
           )}
         </div>
       </header>
-
       {/* ===== HERO SECTION ===== */}
       <section
         className="relative bg-cover bg-center h-[80vh]"
         style={{ backgroundImage: `url('/anambas-bg4.jpg')` }}
       >
-        <div className="absolute inset-0 bg-black/40"></div>
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-slate-900/50 to-slate-900/80"></div>
         <div className="relative max-w-7xl mx-auto px-4 h-full flex flex-col justify-center text-center text-white">
+          <div className="inline-flex items-center gap-2 self-center px-4 py-1.5 rounded-full border border-teal-400/40 bg-teal-500/10 backdrop-blur-sm text-xs sm:text-sm font-semibold tracking-wide text-teal-300 mb-6">
+            KABUPATEN KEPULAUAN ANAMBAS
+          </div>
+
           <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight drop-shadow-lg">
-            Ubah Sampah Jadi Berkah
+            Dashboard Bank Sampah <span className="text-teal-400">Anambas</span>
           </h1>
-          <p className="mt-4 text-lg sm:text-xl max-w-2xl mx-auto">
-            Program digital resmi Parongpong & Anambas Foundation untuk
-            menciptakan ekosistem bank sampah modern.
+          <p className="mt-4 text-lg sm:text-xl max-w-2xl mx-auto text-slate-200">
+            Kelola, pantau, dan tingkatkan pengelolaan sampah secara digital
+            untuk Anambas yang lebih bersih dan berkelanjutan.
           </p>
 
-          {/* TOMBOL LOGIN TRANSPARAN */}
-          <div className="mt-10">
+          {/* TOMBOL LOGIN & TENTANG YAYASAN */}
+          {/* Mengubah ke flex-col di semua ukuran layar dan memberi lebar sama (opsional: w-full sm:w-auto) */}
+          <div className="mt-10 flex flex-col items-center justify-center gap-4">
             <Link
               href="/auth/login"
-              className="inline-block px-12 py-5 text-xl sm:text-2xl font-black tracking-widest uppercase border-4 border-white bg-transparent hover:bg-white hover:text-slate-900 transition-all duration-300 rounded-2xl shadow-2xl"
+              className="w-full sm:w-auto inline-block px-10 py-4 text-base sm:text-lg font-semibold bg-teal-600 hover:bg-teal-500 text-white transition-colors duration-300 rounded-xl shadow-lg shadow-teal-900/40"
             >
-               Login
+              Mulai Menabung Sekarang
             </Link>
+
+            <a
+              href="https://anambasfoundation.org/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 text-base sm:text-lg font-medium border border-white/30 text-white hover:bg-white/10 transition-colors duration-300 rounded-xl"
+            >
+              Kenali Yayasan Kami
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          </div>
+
+          {/* TAMBAHAN INFO KECIL */}
+          <div className="mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-slate-300">
+            {[
+              "Dashboard Bank Sampah Digital",
+              "Ramah Lingkungan",
+              "Berkelanjutan",
+            ].map((label) => (
+              <span key={label} className="flex items-center gap-2">
+                <svg
+                  className="w-4 h-4 text-teal-400 flex-shrink-0"
+                  fill="currentColor"
+                  viewBox="0 0 20 20"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                {label}
+              </span>
+            ))}
           </div>
         </div>
       </section>
-
-      {/* ===== CARA KERJA ===== */}
-      <section id="cara-kerja" className="py-16 sm:py-20">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="text-center max-w-2xl mx-auto">
-            <h2 className="text-3xl font-bold text-slate-800">
-              Sangat Mudah, Hanya 3 Langkah
-            </h2>
-            <p className="mt-3 text-slate-600">
-              DWEP mempermudah Anda menabung sampah.
-            </p>
-          </div>
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="bg-white p-8 rounded-2xl shadow-lg border border-slate-100 text-center">
-              <div className="bg-teal-100 h-20 w-20 mx-auto rounded-full flex items-center justify-center">
-                <Recycle className="h-12 w-12 text-teal-600" />
-              </div>
-              <h3 className="mt-6 text-xl font-bold">1. Pilah Sampah</h3>
-              <p className="mt-2 text-slate-500">
-                Pisahkan sampah sesuai kategori.
-              </p>
-            </div>
-            <div className="bg-white p-8 rounded-2xl shadow-xl border border-slate-200 text-center transform md:scale-105">
-              <div className="bg-orange-100 h-20 w-20 mx-auto rounded-full flex items-center justify-center">
-                <Scale className="h-12 w-12 text-orange-600" />
-              </div>
-              <h3 className="mt-6 text-xl font-bold">2. Setor & Timbang</h3>
-              <p className="mt-2 text-slate-500">
-                Bawa sampah ke Bank Sampah terdekat.
-              </p>
-            </div>
-            <div className="bg-white p-8 rounded-2xl shadow-lg border border-slate-100 text-center">
-              <div className="bg-sky-100 h-20 w-20 mx-auto rounded-full flex items-center justify-center">
-                <Wallet className="h-12 w-12 text-sky-600" />
-              </div>
-              <h3 className="mt-6 text-xl font-bold">3. Dapatkan Saldo</h3>
-              <p className="mt-2 text-slate-500">
-                Otomatis menambah saldo tabungan digital Anda.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ===== PREMIUM MARQUEE ===== */}
       <div className="w-full py-10 bg-slate-50">
         <Marquee speed={25} gradient={true}>
@@ -202,13 +205,53 @@ export default function LandingPage() {
           </div>
         </Marquee>
       </div>
-
+      {/* ===== CARA KERJA PREMIUM ===== */}
+      <CaraKerja />
+      {/* ===== PREMIUM MARQUEE ===== */}
+      <div className="w-full py-10 bg-slate-50">
+        <Marquee speed={25} gradient={true}>
+          <div className="flex items-center gap-32">
+            <Image
+              src="/logos/parongpong.png"
+              alt="Parongpong"
+              width={180}
+              height={180}
+              className="grayscale opacity-80"
+            />
+            <Image
+              src="/logos/anambas.png"
+              alt="Anambas Foundation"
+              width={180}
+              height={180}
+              className="grayscale opacity-80"
+            />
+            <Image
+              src="/logos/parongpong.png"
+              alt="Parongpong"
+              width={180}
+              height={180}
+              className="grayscale opacity-80"
+            />
+            <Image
+              src="/logos/anambas.png"
+              alt="Anambas Foundation"
+              width={180}
+              height={180}
+              className="grayscale opacity-80"
+            />
+          </div>
+        </Marquee>
+      </div>
+      {/* ===== PROSEDUR DETAIL ===== */}
+      <ProsedurDetail />
+      {/* ===== KONTAK BANK SAMPAH ===== */}
+      <KontakBankSampah />
       {/* ===== MANFAAT (Single Image) ===== */}
       <section id="manfaat" className="py-20 bg-slate-50">
         <div className="max-w-7xl mx-auto px-4 grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
           <div className="relative w-full h-80 sm:h-96 rounded-2xl shadow-xl overflow-hidden">
             <Image
-              src="/anambas-bg1.jpg"
+              src="/anambas-bg1.webp"
               alt="Manfaat DWEP"
               fill
               className="object-cover"
@@ -248,12 +291,13 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
-
       {/* ===== FOOTER ===== */}
       <footer className="bg-slate-800 text-white pt-20 pb-12">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-8">
           <div>
-            <h1 className="text-xl font-extrabold mb-4">Bank Sampah Anambas</h1>
+            <h1 className="text-xl font-extrabold mb-4">
+              Dashboard Bank Sampah Anambas
+            </h1>
             <p className="text-slate-400 text-sm">
               Gerakan bersama untuk Anambas yang lebih bersih.
             </p>
@@ -280,13 +324,30 @@ export default function LandingPage() {
           </div>
           <div>
             <h4 className="font-bold text-lg mb-4">Kontak</h4>
-            <p className="text-slate-300 text-sm">Kuala Maras, Anambas</p>
+            <div className="space-y-2 text-slate-300 text-sm">
+              <p className="font-medium text-white">Alamat</p>
+              <p>Ruko Taman Duta Mas Blok T No. 10</p>
+              <p>Batam Centre, Batam, Indonesia 29163</p>
+              <p className="font-medium text-white mt-3">Email</p>
+              <a
+                href="mailto:connect@anambasfoundation.org"
+                className="hover:text-teal-400"
+              >
+                connect@anambasfoundation.org
+              </a>
+              <p className="font-medium text-white mt-3">Telepon</p>
+              <a href="tel:+628117047627" className="hover:text-teal-400">
+                +62 811-7047-627
+              </a>
+            </div>
           </div>
           <div>
             <h4 className="font-bold text-lg mb-4">Ikuti Kami</h4>
             <a
               href="https://www.instagram.com/anambasorg"
               className="text-slate-300 hover:text-white"
+              target="_blank"
+              rel="noopener noreferrer"
             >
               <Instagram className="w-6 h-6" />
             </a>
