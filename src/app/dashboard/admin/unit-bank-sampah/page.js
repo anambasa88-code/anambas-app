@@ -1,54 +1,65 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import UnitBankSampahModal from "@/components/admin/bank-sampah/UnitBankSampahModal";
-import { Building2, Pencil, MapPin, Search } from "lucide-react";
+import { Building2, Pencil, MapPin, Search, X } from "lucide-react";
+
+const handleAuthRedirect = () => {
+  localStorage.clear();
+  window.location.href = "/auth/login";
+};
+
+async function fetchUnitBankSampah({ signal }) {
+  const token = localStorage.getItem("bs_token");
+  if (!token) {
+    handleAuthRedirect();
+    throw new Error("Token tidak ditemukan, silakan login ulang");
+  }
+
+  const res = await fetch("/api/users/admin/unit-bank-sampah", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      handleAuthRedirect();
+      throw new Error("Sesi berakhir, silakan login ulang");
+    }
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.message || "Gagal mengambil data unit bank sampah");
+  }
+
+  const json = await res.json();
+  return Array.isArray(json?.data) ? json.data : [];
+}
 
 export default function UnitBankSampahPage() {
-  const [loading, setLoading] = useState(true);
-  const [allData, setAllData] = useState([]);
+  const queryClient = useQueryClient();
+
   const [searchQuery, setSearchQuery] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [editData, setEditData] = useState(null);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      const token = localStorage.getItem("bs_token");
-      if (!token) {
-        toast.error("Token tidak ditemukan, silakan login ulang");
-        window.location.href = "/auth/login";
-        return;
-      }
-
-      const res = await fetch("/api/users/admin/unit-bank-sampah", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          toast.error("Sesi berakhir, silakan login ulang");
-          localStorage.clear();
-          window.location.href = "/auth/login";
-          return;
-        }
-        throw new Error("Gagal mengambil data");
-      }
-
-      const json = await res.json();
-      setAllData(json.data || []);
-    } catch (err) {
-      console.error(err);
-      toast.error("Gagal memuat data unit bank sampah");
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Menggunakan queryKey ["admin-units"] agar cache berbagi dengan filter dropdown Daftar Petugas
+  const {
+    data: allData = [],
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["admin-units"],
+    queryFn: fetchUnitBankSampah,
+    staleTime: 5 * 60 * 1000,
+  });
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    if (isError && error) {
+      toast.error(error.message || "Gagal memuat data unit bank sampah");
+    }
+  }, [isError, error]);
 
   const handleEdit = (item) => {
     setEditData(item);
@@ -58,17 +69,22 @@ export default function UnitBankSampahPage() {
   const handleModalClose = (shouldRefresh) => {
     setShowModal(false);
     setEditData(null);
-    if (shouldRefresh) fetchData();
+    if (shouldRefresh) {
+      queryClient.invalidateQueries({ queryKey: ["admin-units"] });
+    }
   };
 
-  // Filter client-side sederhana
-  const filteredData = allData.filter(
+  const safeData = Array.isArray(allData) ? allData : [];
+  const keyword = searchQuery.trim().toLowerCase();
+
+  // Filter client-side instan tanpa menembak API ulang
+  const filteredData = safeData.filter(
     (item) =>
-      item.nama_unit?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.alamat_unit?.toLowerCase().includes(searchQuery.toLowerCase())
+      item.nama_unit?.toLowerCase().includes(keyword) ||
+      item.alamat_unit?.toLowerCase().includes(keyword)
   );
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="p-5 md:p-6 w-full">
         <div className="animate-pulse space-y-5">
@@ -77,12 +93,18 @@ export default function UnitBankSampahPage() {
               <div className="h-6 w-48 bg-slate-200 dark:bg-slate-800 rounded-md" />
               <div className="h-3.5 w-64 bg-slate-200/70 dark:bg-slate-800/70 rounded" />
             </div>
-            <div className="h-9 w-60 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+            <div className="h-9 w-64 bg-slate-200 dark:bg-slate-800 rounded-lg" />
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="h-10 bg-slate-100 dark:bg-slate-800/60 rounded-lg" />
-            ))}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="h-9 bg-slate-50/90 dark:bg-slate-800/50 border-b border-slate-200/70 dark:border-slate-800" />
+            <div className="p-4 space-y-2.5">
+              {[...Array(6)].map((_, i) => (
+                <div
+                  key={i}
+                  className="h-10 bg-slate-100 dark:bg-slate-800/60 rounded-lg"
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -98,7 +120,7 @@ export default function UnitBankSampahPage() {
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Unit Bank Sampah
             </h1>
-            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs">
+            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
               {filteredData.length} Unit
             </span>
           </div>
@@ -107,7 +129,7 @@ export default function UnitBankSampahPage() {
           </p>
         </div>
 
-        {/* Quick Search Input */}
+        {/* Quick Search Input (Client-side Instant Filter) */}
         <div className="relative w-full sm:w-64">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -115,8 +137,18 @@ export default function UnitBankSampahPage() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari nama unit atau desa..."
-            className="w-full pl-8 pr-3 py-1.5 text-[12px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all shadow-2xs"
+            className="w-full pl-8 pr-8 py-1.5 text-[12px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all shadow-2xs"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              title="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -128,7 +160,9 @@ export default function UnitBankSampahPage() {
           </div>
           <div>
             <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
-              {searchQuery ? "Unit tidak ditemukan" : "Belum ada unit bank sampah"}
+              {searchQuery
+                ? "Unit tidak ditemukan"
+                : "Belum ada unit bank sampah"}
             </p>
             <p className="text-[12px] text-slate-400 mt-0.5">
               {searchQuery
@@ -188,6 +222,7 @@ export default function UnitBankSampahPage() {
                 {/* Aksi */}
                 <div className="flex justify-end">
                   <button
+                    type="button"
                     onClick={() => handleEdit(item)}
                     className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
                     title="Edit unit ini"

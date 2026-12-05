@@ -1,15 +1,83 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import { useQuery, useMutation, useQueryClient, keepPreviousData, } from "@tanstack/react-query";
 import { toast } from "sonner";
 import TambahPetugasModal from "@/components/admin/petugas/TambahPetugasModal";
 import { Users, Plus, ChevronLeft, ChevronRight, Edit, KeyRound, Unlock, AlertCircle, X, Building2, } from "lucide-react";
 
+const ITEMS_PER_PAGE = 20;
+
+const handleAuthRedirect = () => {
+  localStorage.clear();
+  window.location.href = "/auth/login";
+};
+
+async function fetchUnits({ signal }) {
+  const token = localStorage.getItem("bs_token");
+  if (!token) {
+    handleAuthRedirect();
+    throw new Error("Token tidak ditemukan, silakan login ulang");
+  }
+
+  const res = await fetch("/api/users/admin/unit-bank-sampah", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      handleAuthRedirect();
+      throw new Error("Sesi berakhir, silakan login ulang");
+    }
+    throw new Error("Gagal memuat daftar unit bank sampah");
+  }
+
+  const json = await res.json();
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+async function fetchPetugas({ queryKey, signal }) {
+  const [, { activeUnit, currentPage }] = queryKey;
+
+  const token = localStorage.getItem("bs_token");
+  if (!token) {
+    handleAuthRedirect();
+    throw new Error("Token tidak ditemukan, silakan login ulang");
+  }
+
+  const params = new URLSearchParams({
+    page: String(currentPage),
+    limit: String(ITEMS_PER_PAGE),
+    ...(activeUnit !== "all" && { unitId: activeUnit }),
+  });
+
+  const res = await fetch(`/api/users/petugas?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      handleAuthRedirect();
+      throw new Error("Sesi berakhir, silakan login ulang");
+    }
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.message || "Gagal memuat data petugas");
+  }
+
+  const json = await res.json();
+  return {
+    data: Array.isArray(json?.data) ? json.data : [],
+    pagination: json?.pagination || { total: 0, totalPages: 1 },
+  };
+}
+
 export default function DaftarPetugasPage() {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState([]);
-  const [units, setUnits] = useState([]);
+  const queryClient = useQueryClient();
+
   const [activeUnit, setActiveUnit] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
 
   const [showModal, setShowModal] = useState(false);
   const [editPetugas, setEditPetugas] = useState(null);
@@ -17,111 +85,52 @@ export default function DaftarPetugasPage() {
   const [confirmAction, setConfirmAction] = useState(null);
   const confirmRef = useRef(null);
 
-  const itemsPerPage = 20;
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
+  // Query daftar unit bank sampah (cache lebih lama karena jarang berubah)
+  const { data: units = [] } = useQuery({
+    queryKey: ["admin-units"],
+    queryFn: fetchUnits,
+    staleTime: 5 * 60 * 1000,
+  });
 
-  const fetchUnits = async () => {
-    try {
-      const token = localStorage.getItem("bs_token");
-      if (!token) return;
-      const res = await fetch("/api/users/admin/unit-bank-sampah", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setUnits(json.data || []);
-      }
-    } catch (err) {
-      console.error("Gagal fetch units", err);
+  // Query daftar petugas dengan pagination & filter unit
+  const {
+    data: petugasResponse = { data: [], pagination: { total: 0, totalPages: 1 } },
+    isLoading,
+    isFetching,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["admin-petugas", { activeUnit, currentPage }],
+    queryFn: fetchPetugas,
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+  });
+
+  useEffect(() => {
+    if (isError && error) {
+      toast.error(error.message || "Gagal memuat daftar petugas");
     }
-  };
+  }, [isError, error]);
 
-  const fetchPetugas = async () => {
-    try {
-      setLoading(true);
+  // Mutasi Reset PIN & Buka Blokir (Anti Double-Submit & Auto Cache Invalidation)
+  const moderationMutation = useMutation({
+    mutationFn: async ({ type, item }) => {
       const token = localStorage.getItem("bs_token");
       if (!token) {
-        toast.error("Token tidak ditemukan, silakan login ulang");
-        window.location.href = "/auth/login";
-        return;
+        handleAuthRedirect();
+        throw new Error("Token tidak ditemukan, silakan login ulang");
       }
 
-      const params = new URLSearchParams({
-        page: currentPage.toString(),
-        limit: itemsPerPage.toString(),
-        ...(activeUnit !== "all" && { unitId: activeUnit }),
-      });
-
-      const res = await fetch(`/api/users/petugas?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          toast.error("Sesi berakhir, silakan login ulang");
-          localStorage.clear();
-          window.location.href = "/auth/login";
-          return;
-        }
-        throw new Error("Gagal memuat data petugas");
-      }
-
-      const json = await res.json();
-      setData(json.data || []);
-      setPagination(json.pagination || { total: 0, totalPages: 1 });
-    } catch (err) {
-      toast.error(err.message || "Gagal memuat daftar petugas");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchUnits();
-  }, []);
-
-  useEffect(() => {
-    fetchPetugas();
-  }, [activeUnit, currentPage]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeUnit]);
-
-  // Tutup modal konfirmasi kalau klik di luar
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (confirmRef.current && !confirmRef.current.contains(e.target)) {
-        setConfirmAction(null);
-      }
-    };
-    if (confirmAction) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [confirmAction]);
-
-  const openConfirm = (type, item) => {
-    setConfirmAction({ type, item });
-  };
-
-  const executeAction = async () => {
-    if (!confirmAction) return;
-    const { type, item } = confirmAction;
-
-    try {
-      const token = localStorage.getItem("bs_token");
-      let endpoint,
-        bodyData = { targetUserId: item.id_user };
-
+      let endpoint = "";
       if (type === "reset") {
         endpoint = "/api/auth/moderation/reset-pin";
       } else if (type === "unblock") {
-        if (!item.is_blocked) return;
+        if (!item.is_blocked) {
+          throw new Error("Akun petugas tidak dalam status terblokir");
+        }
         endpoint = "/api/auth/moderation/unblock";
       } else {
-        return;
+        throw new Error("Aksi moderasi tidak valid");
       }
 
       const res = await fetch(endpoint, {
@@ -130,29 +139,65 @@ export default function DaftarPetugasPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(bodyData),
+        body: JSON.stringify({ targetUserId: item.id_user }),
       });
 
       if (!res.ok) {
         const errData = await res
           .json()
           .catch(() => ({ error: "Gagal melakukan aksi" }));
-        throw new Error(errData.error);
+        throw new Error(errData?.error || errData?.message || "Gagal melakukan aksi");
       }
 
+      return { type, item };
+    },
+    onSuccess: ({ type, item }) => {
       toast.success(
         type === "reset"
           ? `PIN ${item.nickname} berhasil direset`
           : `${item.nickname} berhasil dibuka blokir`
       );
-
-      fetchPetugas();
-    } catch (err) {
-      toast.error(err.message || "Gagal melakukan aksi");
-    } finally {
       setConfirmAction(null);
+      queryClient.invalidateQueries({ queryKey: ["admin-petugas"] });
+    },
+    onError: (err) => {
+      toast.error(err.message || "Gagal melakukan aksi");
+    },
+  });
+
+  // Tutup modal konfirmasi kalau klik di luar (kecuali saat sedang memproses)
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (moderationMutation.isPending) return;
+      if (confirmRef.current && !confirmRef.current.contains(e.target)) {
+        setConfirmAction(null);
+      }
+    };
+    if (confirmAction) {
+      document.addEventListener("mousedown", handleClickOutside);
     }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [confirmAction, moderationMutation.isPending]);
+
+  const handleUnitChange = (e) => {
+    setActiveUnit(e.target.value);
+    setCurrentPage(1);
   };
+
+  const openConfirm = (type, item) => {
+    setConfirmAction({ type, item });
+  };
+
+  const executeAction = () => {
+    if (!confirmAction || moderationMutation.isPending) return;
+    moderationMutation.mutate(confirmAction);
+  };
+
+  const petugasList = Array.isArray(petugasResponse.data)
+    ? petugasResponse.data
+    : [];
+  const pagination = petugasResponse.pagination || { total: 0, totalPages: 1 };
+  const safeUnits = Array.isArray(units) ? units : [];
 
   return (
     <div className="p-5 md:p-6 w-full space-y-5">
@@ -163,8 +208,8 @@ export default function DaftarPetugasPage() {
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Daftar Petugas
             </h1>
-            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs">
-              {pagination.total || data.length} Petugas
+            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
+              {pagination.total || petugasList.length} Petugas
             </span>
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -178,11 +223,11 @@ export default function DaftarPetugasPage() {
             <Building2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={activeUnit}
-              onChange={(e) => setActiveUnit(e.target.value)}
+              onChange={handleUnitChange}
               className="pl-8 pr-7 py-1.5 text-[12px] rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none shadow-2xs transition-all"
             >
               <option value="all">Semua Unit Bank Sampah</option>
-              {units.map((u) => (
+              {safeUnits.map((u) => (
                 <option key={u.id_unit || u.id} value={u.id_unit || u.id}>
                   {u.nama_unit}
                 </option>
@@ -191,6 +236,7 @@ export default function DaftarPetugasPage() {
           </div>
 
           <button
+            type="button"
             onClick={() => {
               setEditPetugas(null);
               setShowModal(true);
@@ -204,16 +250,19 @@ export default function DaftarPetugasPage() {
       </div>
 
       {/* Table Content */}
-      {loading ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3 animate-pulse">
-          {[...Array(6)].map((_, i) => (
-            <div
-              key={i}
-              className="h-10 bg-slate-100 dark:bg-slate-800/60 rounded-lg"
-            />
-          ))}
+      {isLoading ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+          <div className="h-9 bg-slate-50/90 dark:bg-slate-800/50 border-b border-slate-200/70 dark:border-slate-800" />
+          <div className="p-4 space-y-2.5 animate-pulse">
+            {[...Array(8)].map((_, i) => (
+              <div
+                key={i}
+                className="h-11 bg-slate-100 dark:bg-slate-800/60 rounded-lg"
+              />
+            ))}
+          </div>
         </div>
-      ) : data.length === 0 ? (
+      ) : petugasList.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl py-16 px-6 text-center space-y-3 shadow-2xs">
           <div className="w-11 h-11 bg-slate-100 dark:bg-slate-800 rounded-xl flex items-center justify-center mx-auto">
             <Users className="w-5 h-5 text-slate-400" />
@@ -228,7 +277,11 @@ export default function DaftarPetugasPage() {
           </div>
         </div>
       ) : (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs">
+        <div
+          className={`bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden shadow-2xs transition-opacity duration-200 ${
+            isFetching ? "opacity-65" : "opacity-100"
+          }`}
+        >
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200/70 dark:divide-slate-800">
               <thead className="bg-slate-50/90 dark:bg-slate-800/50">
@@ -257,13 +310,13 @@ export default function DaftarPetugasPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {data.map((petugas, index) => (
+                {petugasList.map((petugas, index) => (
                   <tr
                     key={petugas.id_user}
                     className="hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     <td className="px-4 py-2.5 whitespace-nowrap text-[12px] text-slate-400 tabular-nums">
-                      {(currentPage - 1) * itemsPerPage + index + 1}
+                      {(currentPage - 1) * ITEMS_PER_PAGE + index + 1}
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <div>
@@ -302,6 +355,7 @@ export default function DaftarPetugasPage() {
                     <td className="px-4 py-2.5 whitespace-nowrap text-right">
                       <div className="flex justify-end gap-1">
                         <button
+                          type="button"
                           onClick={() => {
                             setEditPetugas(petugas);
                             setShowModal(true);
@@ -313,6 +367,7 @@ export default function DaftarPetugasPage() {
                         </button>
 
                         <button
+                          type="button"
                           onClick={() => openConfirm("reset", petugas)}
                           className="p-1.5 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:text-amber-400 dark:hover:bg-amber-950/50 transition-colors"
                           title="Reset PIN"
@@ -322,6 +377,7 @@ export default function DaftarPetugasPage() {
 
                         {petugas.is_blocked && (
                           <button
+                            type="button"
                             onClick={() => openConfirm("unblock", petugas)}
                             className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
                             title="Buka Blokir"
@@ -338,26 +394,34 @@ export default function DaftarPetugasPage() {
           </div>
 
           {/* Pagination menyatu di footer card tabel */}
-          {pagination.total > itemsPerPage && (
+          {pagination.total > ITEMS_PER_PAGE && (
             <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30">
-              <p className="text-[12px] text-slate-500 dark:text-slate-400">
-                Halaman <span className="font-semibold text-slate-700 dark:text-slate-200">{currentPage}</span> dari{" "}
-                <span className="font-semibold text-slate-700 dark:text-slate-200">{pagination.totalPages}</span>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
+                Halaman{" "}
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  {currentPage}
+                </span>{" "}
+                dari{" "}
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  {pagination.totalPages}
+                </span>
               </p>
               <div className="flex gap-1.5">
                 <button
+                  type="button"
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                  disabled={currentPage === 1 || isFetching}
+                  className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() =>
                     setCurrentPage((p) => Math.min(pagination.totalPages, p + 1))
                   }
-                  disabled={currentPage >= pagination.totalPages}
-                  className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-40 transition-colors"
+                  disabled={currentPage >= pagination.totalPages || isFetching}
+                  className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -373,7 +437,9 @@ export default function DaftarPetugasPage() {
         onClose={(shouldRefresh) => {
           setShowModal(false);
           setEditPetugas(null);
-          if (shouldRefresh) fetchPetugas();
+          if (shouldRefresh) {
+            queryClient.invalidateQueries({ queryKey: ["admin-petugas"] });
+          }
         }}
         editData={editPetugas}
       />
@@ -410,8 +476,10 @@ export default function DaftarPetugasPage() {
               </div>
 
               <button
+                type="button"
+                disabled={moderationMutation.isPending}
                 onClick={() => setConfirmAction(null)}
-                className="p-1 rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1 rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -419,20 +487,28 @@ export default function DaftarPetugasPage() {
 
             <div className="flex gap-2.5 pt-2">
               <button
+                type="button"
+                disabled={moderationMutation.isPending}
                 onClick={() => setConfirmAction(null)}
-                className="flex-1 py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-[12px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium transition-colors"
+                className="flex-1 py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-[12px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium transition-colors disabled:opacity-40"
               >
                 Batal
               </button>
               <button
+                type="button"
+                disabled={moderationMutation.isPending}
                 onClick={executeAction}
-                className={`flex-1 py-2 px-3 rounded-lg text-[12px] text-white font-medium transition-colors ${
+                className={`flex-1 py-2 px-3 rounded-lg text-[12px] text-white font-medium transition-colors disabled:opacity-60 ${
                   confirmAction.type === "reset"
                     ? "bg-amber-600 hover:bg-amber-700"
                     : "bg-emerald-600 hover:bg-emerald-700"
                 }`}
               >
-                Ya, {confirmAction.type === "reset" ? "Reset PIN" : "Buka Blokir"}
+                {moderationMutation.isPending
+                  ? "Memproses..."
+                  : confirmAction.type === "reset"
+                  ? "Ya, Reset PIN"
+                  : "Ya, Buka Blokir"}
               </button>
             </div>
           </div>

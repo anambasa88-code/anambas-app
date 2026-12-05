@@ -1,113 +1,143 @@
 "use client";
-import { CalendarRange, CalendarDays, RefreshCw, Search } from "lucide-react";
+
+import { Filter, RotateCcw, AlertCircle } from "lucide-react";
 
 export default function FilterSection({
-  filterMode, setFilterMode,
-  startDate, setStartDate,
-  endDate, setEndDate,
-  startMonth, setStartMonth,
-  endMonth, setEndMonth,
+  filterMode,
+  setFilterMode,
+  startDate,
+  setStartDate,
+  endDate,
+  setEndDate,
+  startMonth,
+  setStartMonth,
+  endMonth,
+  setEndMonth,
   isDateInvalid,
   loading,
   onSearch,
   onReset,
-  onQuickFilter,
 }) {
+  const hasActiveFilter = Boolean(
+    startDate || endDate || startMonth || endMonth
+  );
+
   return (
-    <div className="space-y-4">
-
-      {/* Mode Tab + Quick Shortcuts */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2 bg-gray-100 dark:bg-slate-800 p-1 rounded-xl">
-          {["range", "month"].map((mode) => (
-            <button key={mode} onClick={() => setFilterMode(mode)}
-              className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                filterMode === mode
-                  ? "bg-white dark:bg-slate-700 shadow-sm text-emerald-600 dark:text-emerald-400"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}>
-              {mode === "range" ? "Harian" : "Bulanan"}
-            </button>
-          ))}
-        </div>
-
-        {filterMode === "range" && (
-          <div className="flex items-center gap-2">
-            {["today", "week", "month"].map((type) => (
-              <button key={type} onClick={() => onQuickFilter(type)}
-                className="px-3 py-1.5 text-[10px] font-bold uppercase bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-emerald-500 transition-all text-slate-500 hover:text-emerald-600 shadow-sm">
-                {type === "today" ? "Hari Ini" : type === "week" ? "1 Pekan" : "Bulan Ini"}
-              </button>
-            ))}
-          </div>
-        )}
+    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Mode Switcher (Segmented Control SaaS — Identik dengan Admin) */}
+      <div className="inline-flex p-0.5 bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 rounded-lg w-fit shrink-0">
+        <button
+          type="button"
+          onClick={() => setFilterMode("range")}
+          className={`px-3 py-1.5 text-[11.5px] font-semibold rounded-md transition-all ${
+            filterMode === "range"
+              ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          }`}
+        >
+          Rentang Tanggal
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterMode("month")}
+          className={`px-3 py-1.5 text-[11.5px] font-semibold rounded-md transition-all ${
+            filterMode === "month"
+              ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+          }`}
+        >
+          Pilih Bulan
+        </button>
       </div>
 
-      {/* Input Box */}
-      <div className="bg-white dark:bg-slate-900 shadow-sm border border-gray-100 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center">
+      {/* Inputs & Action */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        {filterMode === "range" ? (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                Dari
+              </span>
+              <input
+                type="date"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-[12px] tabular-nums text-slate-700 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all cursor-pointer"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                s/d
+              </span>
+              <input
+                type="date"
+                min={startDate}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-[12px] tabular-nums text-slate-700 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all cursor-pointer"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                Dari
+              </span>
+              <input
+                type="month"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-[12px] tabular-nums text-slate-700 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all cursor-pointer"
+                value={startMonth}
+                onChange={(e) => setStartMonth(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                s/d
+              </span>
+              <input
+                type="month"
+                min={startMonth}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-[12px] tabular-nums text-slate-700 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none transition-all cursor-pointer"
+                value={endMonth}
+                onChange={(e) => setEndMonth(e.target.value)}
+              />
+            </div>
+          </>
+        )}
 
-          {filterMode === "range" ? (
-            <>
-              <div className="flex-1 p-3 border-b md:border-b-0 md:border-r border-gray-100 dark:border-slate-800 group">
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">Mulai Dari</label>
-                <div className="flex items-center gap-2">
-                  <CalendarRange className="w-4 h-4 text-slate-400 group-hover:text-emerald-500" />
-                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)}
-                    className="bg-transparent w-full text-sm font-semibold outline-none text-slate-700 dark:text-slate-200 cursor-pointer" />
-                </div>
-              </div>
-              <div className="flex-1 p-3 border-b md:border-b-0 md:border-r border-gray-100 dark:border-slate-800 group">
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">Sampai Dengan</label>
-                <div className="flex items-center gap-2">
-                  <CalendarRange className="w-4 h-4 text-slate-400 group-hover:text-emerald-500" />
-                  <input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)}
-                    className="bg-transparent w-full text-sm font-semibold outline-none text-slate-700 dark:text-slate-200 cursor-pointer" />
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex-1 p-3 border-b md:border-b-0 md:border-r border-gray-100 dark:border-slate-800 group">
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">Dari Bulan</label>
-                <div className="flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-emerald-500" />
-                  <input type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)}
-                    className="bg-transparent w-full text-sm font-bold outline-none text-slate-800 dark:text-white cursor-pointer" />
-                </div>
-              </div>
-              <div className="flex-1 p-3 border-b md:border-b-0 md:border-r border-gray-100 dark:border-slate-800 group">
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 ml-1">Sampai Bulan</label>
-                <div className="flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-emerald-500" />
-                  <input type="month" value={endMonth} min={startMonth} onChange={(e) => setEndMonth(e.target.value)}
-                    className="bg-transparent w-full text-sm font-bold outline-none text-slate-800 dark:text-white cursor-pointer" />
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* Action Buttons */}
-          <div className="p-3 px-6 flex items-center justify-center gap-3 bg-slate-50/50 dark:bg-slate-800/20">
-            {(startDate || endDate || startMonth || endMonth) && (
-              <button onClick={onReset} title="Reset"
-                className="p-2 text-slate-400 hover:text-red-500 transition-all">
-                <RefreshCw className="w-4 h-4" />
-              </button>
-            )}
-            <button onClick={onSearch} disabled={loading || isDateInvalid}
-              className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all active:scale-95 shadow-sm border ${
-                isDateInvalid
-                  ? "bg-red-50 text-red-600 border-red-200 cursor-not-allowed"
-                  : "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"
-              } disabled:opacity-50`}>
-              {loading
-                ? <RefreshCw className="w-4 h-4 animate-spin" />
-                : <Search className="w-4 h-4" />}
-              <span>{isDateInvalid ? "Range Error!" : "Cari Data"}</span>
+        <div className="flex items-center gap-1.5">
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={loading}
+              title="Reset filter"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[12px] font-medium text-slate-500 hover:text-slate-700 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
             </button>
-          </div>
-
+          )}
+          <button
+            type="button"
+            onClick={onSearch}
+            disabled={loading || isDateInvalid}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12px] font-medium transition-colors shadow-2xs ${
+              isDateInvalid
+                ? "bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 cursor-not-allowed"
+                : "bg-emerald-600 hover:bg-emerald-700 text-white"
+            } disabled:opacity-60`}
+          >
+            {loading ? (
+              <RotateCcw className="w-3.5 h-3.5 animate-spin" />
+            ) : isDateInvalid ? (
+              <AlertCircle className="w-3.5 h-3.5" />
+            ) : (
+              <Filter className="w-3.5 h-3.5" />
+            )}
+            {isDateInvalid ? "Rentang Salah" : "Terapkan"}
+          </button>
         </div>
       </div>
     </div>

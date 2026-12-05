@@ -1,283 +1,304 @@
 "use client";
 
+import { useState, useMemo } from "react";
 import {
-  Building2,
-  ChevronDown,
-  ChevronRight,
-  Trash2,
-  Package,
-  Waves,
-  DollarSign,
-  RefreshCw,
-  Wallet,
-  TrendingUp,
-  Users,
-} from "lucide-react";
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from "recharts";
+import { Building2, Layers, Wallet } from "lucide-react";
 
-const CATEGORIES = [
-  { name: "PLASTIK", icon: Package },
-  { name: "LOGAM", icon: Waves },
-  { name: "KERTAS", icon: Trash2 },
-  { name: "LAINNYA", icon: DollarSign },
-  { name: "CAMPURAN", icon: RefreshCw },
+const CATEGORY_STACKS = [
+  { key: "PLASTIK", label: "Plastik", color: "#3b82f6" },
+  { key: "LOGAM", label: "Logam", color: "#64748b" },
+  { key: "KERTAS", label: "Kertas", color: "#f59e0b" },
+  { key: "LAINNYA", label: "Lainnya", color: "#f97316" },
+  { key: "CAMPURAN", label: "Campuran", color: "#8b5cf6" },
 ];
 
-export default function UnitTable({
-  per_unit = [],
-  expandedUnits = {},
-  toggleUnit,
-  formatRupiah,
-}) {
-  if (per_unit.length === 0) {
-    return (
-      <div className="py-12 px-4 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-        <Building2 className="w-7 h-7 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-        <p className="text-[13px] font-medium text-slate-600 dark:text-slate-300">
-          Belum ada unit terdaftar
-        </p>
-        <p className="text-[11.5px] text-slate-400 mt-0.5">
-          Data performa per unit akan tampil di sini
-        </p>
-      </div>
-    );
-  }
+const formatCompactRp = (val) => {
+  const num = Number(val) || 0;
+  if (num >= 1_000_000) return `Rp${(num / 1_000_000).toFixed(1)}jt`;
+  if (num >= 1_000) return `Rp${(num / 1_000).toFixed(0)}rb`;
+  return `Rp${num}`;
+};
+
+function UnitTooltip({ active, payload, metricMode, formatRupiah }) {
+  if (!active || !payload || !payload.length) return null;
+  const unit = payload[0].payload;
 
   return (
-    <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
-      {/* Table Header */}
-      <div className="hidden sm:grid grid-cols-[2fr_1fr_1fr_1.2fr_32px] gap-4 px-4 py-2.5 bg-slate-50/90 dark:bg-slate-800/50 border-b border-slate-200/70 dark:border-slate-800 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-        <span>Unit Bank Sampah</span>
-        <span className="text-right">Nasabah</span>
-        <span className="text-right">Total Berat</span>
-        <span className="text-right">Nilai Setoran</span>
-        <span />
+    <div className="rounded-xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3 shadow-xl text-[12px] min-w-[215px]">
+      <div className="pb-1.5 mb-2 border-b border-slate-100 dark:border-slate-800">
+        <p className="font-bold text-slate-900 dark:text-white">
+          {unit.fullName}
+        </p>
+        <p className="text-[11px] text-slate-400">
+          {unit.nasabah} nasabah • {unit.totalTrx}x transaksi
+        </p>
       </div>
 
-      {/* Rows */}
-      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-        {per_unit.map((unit) => {
-          const isExpanded = !!expandedUnits[unit.unit_id];
-          const totalTrx =
-            (Number(unit.total_transaksi_setor) || 0) +
-            (Number(unit.total_transaksi_tarik) || 0);
-
-          return (
-            <div key={unit.unit_id} className="bg-white dark:bg-slate-900">
-              {/* Row Trigger */}
-              <button
-                type="button"
-                onClick={() => toggleUnit(unit.unit_id)}
-                className="w-full px-4 py-2.5 flex sm:grid sm:grid-cols-[2fr_1fr_1fr_1.2fr_32px] items-center justify-between gap-4 hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors text-left"
-              >
-                {/* Nama Unit */}
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-6 h-6 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/50 flex items-center justify-center shrink-0">
-                    <Building2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100 truncate">
-                      {unit.nama_unit}
-                    </p>
-                    <p className="sm:hidden text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                      {unit.total_nasabah} org •{" "}
-                      {(Number(unit.total_kg) || 0).toFixed(2)} kg •{" "}
-                      {formatRupiah(unit.total_rp)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Desktop Columns */}
-                <span className="hidden sm:block text-[12.5px] text-slate-600 dark:text-slate-300 text-right tabular-nums">
-                  {unit.total_nasabah}{" "}
-                  <span className="text-[11px] text-slate-400">org</span>
-                </span>
-
-                <span className="hidden sm:block text-[12.5px] font-medium text-slate-700 dark:text-slate-200 text-right tabular-nums">
-                  {(Number(unit.total_kg) || 0).toFixed(2)}{" "}
-                  <span className="text-[11px] font-normal text-slate-400">
-                    kg
-                  </span>
-                </span>
-
-                <span className="hidden sm:block text-[12.5px] font-semibold text-emerald-600 dark:text-emerald-400 text-right tabular-nums">
-                  {formatRupiah(unit.total_rp)}
-                </span>
-
-                {/* Expand Icon */}
-                <div className="flex justify-end text-slate-400">
-                  {isExpanded ? (
-                    <ChevronDown className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  ) : (
-                    <ChevronRight className="w-4 h-4" />
-                  )}
-                </div>
-              </button>
-
-              {/* Expandable Sub-Panel */}
-              {isExpanded && (
-                <div className="px-4 py-3.5 bg-slate-50/70 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {/* 1. Kategori Sampah */}
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                        <Package className="w-3.5 h-3.5 text-emerald-500" />
-                        Kategori Sampah
-                      </p>
-                      <div className="space-y-1.5">
-                        {CATEGORIES.map(({ name, icon: Icon }) => {
-                          const berat = Number(unit.per_kategori?.[name] || 0);
-                          return (
-                            <div
-                              key={name}
-                              className="flex justify-between items-center text-[12px]"
-                            >
-                              <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                                <Icon className="w-3 h-3 text-slate-400" />
-                                {name.charAt(0) + name.slice(1).toLowerCase()}
-                              </span>
-                              <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                                {berat.toFixed(1)} kg
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* 2. Aktivitas Transaksi */}
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                        <TrendingUp className="w-3.5 h-3.5 text-blue-500" />
-                        Aktivitas Transaksi
-                      </p>
-                      <div className="space-y-1.5 text-[12px]">
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Total Transaksi
-                          </span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
-                            {totalTrx.toLocaleString("id-ID")}x
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Setoran
-                          </span>
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                            {(
-                              Number(unit.total_transaksi_setor) || 0
-                            ).toLocaleString("id-ID")}
-                            x
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Penarikan
-                          </span>
-                          <span className="font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                            {(
-                              Number(unit.total_transaksi_tarik) || 0
-                            ).toLocaleString("id-ID")}
-                            x
-                          </span>
-                        </div>
-                        <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                          <span className="flex items-center gap-1 text-slate-500">
-                            <Users className="w-3 h-3" /> Nasabah Aktif
-                          </span>
-                          <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums">
-                            {unit.total_nasabah} Org
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 3. Perputaran Uang */}
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                        <DollarSign className="w-3.5 h-3.5 text-violet-500" />
-                        Perputaran Uang
-                      </p>
-                      <div className="space-y-1.5 text-[12px]">
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Metode Tabung
-                          </span>
-                          <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-                            {formatRupiah(
-                              unit.perputaran_uang_per_metode?.TABUNG || 0
-                            )}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            Jual Langsung
-                          </span>
-                          <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-                            {formatRupiah(
-                              unit.perputaran_uang_per_metode?.JUAL_LANGSUNG ||
-                                0
-                            )}
-                          </span>
-                        </div>
-                        <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                          <span className="font-medium text-slate-700 dark:text-slate-300">
-                            Total Nilai
-                          </span>
-                          <span className="font-bold text-violet-600 dark:text-violet-400 tabular-nums">
-                            {formatRupiah(unit.total_rp)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* 4. Saldo Unit */}
-                    <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between space-y-2">
-                      <div className="space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <Wallet className="w-3.5 h-3.5 text-emerald-500" />
-                          Posisi Saldo Unit
-                        </p>
-                        <div className="space-y-1.5 text-[12px]">
-                          <div className="flex justify-between items-center">
-                            <span className="text-slate-500 dark:text-slate-400">
-                              Masuk (Tabung)
-                            </span>
-                            <span className="font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
-                              {formatRupiah(
-                                unit.perputaran_uang_per_metode?.TABUNG || 0
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex justify-between items-center">
-                            <span className="text-slate-500 dark:text-slate-400">
-                              Jual Langsung
-                            </span>
-                            <span className="font-medium text-slate-600 dark:text-slate-300 tabular-nums">
-                              {formatRupiah(
-                                unit.perputaran_uang_per_metode
-                                  ?.JUAL_LANGSUNG || 0
-                              )}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="px-2.5 py-1.5 rounded-md bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/60 dark:border-emerald-800/50 flex justify-between items-center text-[12px]">
-                        <span className="font-semibold text-emerald-800 dark:text-emerald-300">
-                          Saldo Aktif
-                        </span>
-                        <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                          {formatRupiah(unit.saldo_aktif || 0)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+      {metricMode === "material" ? (
+        <div className="space-y-1 tabular-nums">
+          {CATEGORY_STACKS.map((cat) => (
+            <div key={cat.key} className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: cat.color }}
+                />
+                {cat.label}
+              </span>
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {(unit[cat.key] || 0).toFixed(1)} kg
+              </span>
             </div>
-          );
-        })}
+          ))}
+          <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-between font-bold text-emerald-600 dark:text-emerald-400">
+            <span>Total Tonase</span>
+            <span>{unit.totalKg.toFixed(1)} kg</span>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1.5 tabular-nums">
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">Tabung:</span>
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+              {formatRupiah
+                ? formatRupiah(unit.tabung)
+                : formatCompactRp(unit.tabung)}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 dark:text-slate-400">
+              Jual Langsung:
+            </span>
+            <span className="font-semibold text-violet-600 dark:text-violet-400">
+              {formatRupiah
+                ? formatRupiah(unit.jualLangsung)
+                : formatCompactRp(unit.jualLangsung)}
+            </span>
+          </div>
+          <div className="pt-1.5 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-between">
+            <span className="font-medium text-slate-700 dark:text-slate-200">
+              Saldo Aktif Unit:
+            </span>
+            <span className="font-bold text-amber-600 dark:text-amber-400">
+              {formatRupiah
+                ? formatRupiah(unit.saldoAktif)
+                : formatCompactRp(unit.saldoAktif)}
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function UnitPerformanceChart({
+  per_unit = [],
+  formatRupiah,
+}) {
+  const [metricMode, setMetricMode] = useState("material"); // 'material' | 'finance'
+
+  const chartData = useMemo(() => {
+    return [...per_unit]
+      .map((u) => {
+        const totalKg = Number(u.total_kg) || 0;
+        const totalRp = Number(u.total_rp) || 0;
+        return {
+          fullName: u.nama_unit,
+          shortName:
+            u.nama_unit?.length > 18
+              ? `${u.nama_unit.slice(0, 17)}…`
+              : u.nama_unit,
+          nasabah: Number(u.total_nasabah) || 0,
+          totalTrx:
+            (Number(u.total_transaksi_setor) || 0) +
+            (Number(u.total_transaksi_tarik) || 0),
+          totalKg,
+          totalRp,
+          PLASTIK: Number(u.per_kategori?.PLASTIK) || 0,
+          LOGAM: Number(u.per_kategori?.LOGAM) || 0,
+          KERTAS: Number(u.per_kategori?.KERTAS) || 0,
+          LAINNYA: Number(u.per_kategori?.LAINNYA) || 0,
+          CAMPURAN: Number(u.per_kategori?.CAMPURAN) || 0,
+          tabung: Number(u.perputaran_uang_per_metode?.TABUNG) || 0,
+          jualLangsung:
+            Number(u.perputaran_uang_per_metode?.JUAL_LANGSUNG) || 0,
+          saldoAktif: Number(u.saldo_aktif) || 0,
+        };
+      })
+      .sort((a, b) =>
+        metricMode === "material" ? b.totalKg - a.totalKg : b.totalRp - a.totalRp
+      )
+      .slice(0, 8); // Top 8 Unit agar label vertikal tetap lega
+  }, [per_unit, metricMode]);
+
+  return (
+    <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 md:p-5 shadow-2xs flex flex-col justify-between h-full">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h2 className="text-[14.5px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            Perbandingan Performa Unit
+          </h2>
+          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+            {metricMode === "material"
+              ? "Komposisi tonase & spesialisasi kategori tiap unit"
+              : "Perputaran dana setoran vs kewajiban saldo aktif unit"}
+          </p>
+        </div>
+
+        {/* Toggle Metric */}
+        <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 self-start">
+          <button
+            type="button"
+            onClick={() => setMetricMode("material")}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-all ${
+              metricMode === "material"
+                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 text-blue-500" />
+            Tonase
+          </button>
+          <button
+            type="button"
+            onClick={() => setMetricMode("finance")}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition-all ${
+              metricMode === "finance"
+                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
+                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+            Keuangan
+          </button>
+        </div>
+      </div>
+
+      {/* Legend Bar */}
+      <div className="flex items-center gap-3 flex-wrap my-3 text-[11px] text-slate-600 dark:text-slate-400">
+        {metricMode === "material" ? (
+          CATEGORY_STACKS.map((cat) => (
+            <div key={cat.key} className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-xs"
+                style={{ backgroundColor: cat.color }}
+              />
+              <span>{cat.label}</span>
+            </div>
+          ))
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
+              <span>Metode Tabung</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-violet-500" />
+              <span>Jual Langsung</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-amber-500" />
+              <span>Saldo Aktif</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Horizontal Stacked Bar Chart */}
+      <div className="h-[275px] w-full">
+        {chartData.length === 0 ? (
+          <div className="h-full flex items-center justify-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-[12px] text-slate-400">
+            Belum ada data unit untuk dibandingkan
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={chartData}
+              layout="vertical"
+              margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+              barSize={18}
+            >
+              <CartesianGrid
+                strokeDasharray="3 3"
+                horizontal={false}
+                stroke="#e2e8f0"
+                className="dark:stroke-slate-800"
+              />
+              <XAxis
+                type="number"
+                tick={{ fontSize: 10.5, fill: "#64748b" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) =>
+                  metricMode === "material" ? `${v}kg` : formatCompactRp(v)
+                }
+              />
+              <YAxis
+                type="category"
+                dataKey="shortName"
+                width={110}
+                tick={{ fontSize: 11, fill: "#475569", fontWeight: 500 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
+                content={
+                  <UnitTooltip
+                    metricMode={metricMode}
+                    formatRupiah={formatRupiah}
+                  />
+                }
+              />
+
+              {metricMode === "material" ? (
+                CATEGORY_STACKS.map((cat, idx) => (
+                  <Bar
+                    key={cat.key}
+                    dataKey={cat.key}
+                    stackId="a"
+                    fill={cat.color}
+                    radius={
+                      idx === CATEGORY_STACKS.length - 1
+                        ? [0, 4, 4, 0]
+                        : [0, 0, 0, 0]
+                    }
+                  />
+                ))
+              ) : (
+                <>
+                  <Bar
+                    dataKey="tabung"
+                    stackId="cash"
+                    fill="#10b981"
+                    radius={[0, 0, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="jualLangsung"
+                    stackId="cash"
+                    fill="#8b5cf6"
+                    radius={[0, 4, 4, 0]}
+                  />
+                  <Bar
+                    dataKey="saldoAktif"
+                    fill="#f59e0b"
+                    radius={[0, 4, 4, 0]}
+                  />
+                </>
+              )}
+            </BarChart>
+          </ResponsiveContainer>
+        )}
       </div>
     </div>
   );

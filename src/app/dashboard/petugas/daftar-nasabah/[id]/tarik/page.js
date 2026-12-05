@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import DashboardLayout from "@/components/DashboardLayout";
 import ConfirmTarikModal from "@/components/petugas/tarik/ConfirmTarikModal";
 import {
   ArrowLeft,
@@ -11,70 +11,85 @@ import {
   ArrowDownCircle,
   FileText,
   AlertCircle,
-  CheckCircle,
+  CheckCircle2,
   User,
   Loader2,
-  ChevronRight,
+  WifiOff,
+  ShieldCheck,
+  Banknote,
+  Receipt,
+  Info,
 } from "lucide-react";
+
+const MAX_TARIK = 999_999_999;
 
 const formatRp = (n) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
-  }).format(n || 0);
-const formatNum = (n) => new Intl.NumberFormat("id-ID").format(n || 0);
+  }).format(Number(n) || 0);
 
-function LoadingState() {
+const formatNum = (n) => new Intl.NumberFormat("id-ID").format(Number(n) || 0);
+
+function LoadingSkeleton() {
   return (
-    <DashboardLayout>
-      <div className="min-h-screen bg-slate-50 p-4 flex items-start justify-center pt-10">
-        <div className="w-full max-w-md space-y-3 animate-pulse">
-          <div className="h-10 w-32 bg-slate-200 rounded-xl" />
-          <div className="h-48 bg-slate-200 rounded-3xl" />
-          <div className="h-32 bg-slate-200 rounded-3xl" />
-          <div className="h-14 bg-slate-200 rounded-2xl" />
+    <div className="p-5 md:p-6 w-full space-y-5 animate-pulse">
+      {/* Header Skeleton */}
+      <div className="flex items-center justify-between">
+        <div className="space-y-2">
+          <div className="h-5 w-48 bg-slate-200 dark:bg-slate-800 rounded-md" />
+          <div className="h-3.5 w-72 bg-slate-200/70 dark:bg-slate-800/70 rounded-md" />
+        </div>
+        <div className="h-9 w-24 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+      </div>
+
+      {/* Equal Height Grid Skeleton */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          <div className="h-52 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5" />
+          <div className="flex-1 min-h-[180px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5" />
+        </div>
+        <div className="lg:col-span-7">
+          <div className="h-[420px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5" />
         </div>
       </div>
-    </DashboardLayout>
+    </div>
   );
 }
 
-function ErrorState({ onBack }) {
+function ErrorState({ message, onBack }) {
   return (
-    <DashboardLayout>
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto">
-            <AlertCircle className="w-8 h-8 text-red-600" />
-          </div>
-          <div>
-            <p className="text-[15px] font-semibold text-slate-900">
-              Nasabah tidak ditemukan
-            </p>
-            <p className="text-[12px] text-slate-500 mt-1">
-              Data tidak tersedia dalam sistem
-            </p>
-          </div>
-          <button
-            onClick={onBack}
-            className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl text-[13px] font-semibold hover:bg-emerald-700 transition-all mx-auto"
-          >
-            <ArrowLeft className="w-4 h-4" /> Kembali
-          </button>
+    <div className="p-5 md:p-6 w-full">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-10 text-center max-w-md mx-auto mt-10">
+        <div className="w-12 h-12 bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 rounded-xl flex items-center justify-center mx-auto mb-4">
+          <AlertCircle className="w-6 h-6 text-red-600 dark:text-red-400" />
         </div>
+        <h2 className="text-[15px] font-bold text-slate-900 dark:text-white">
+          Nasabah Tidak Ditemukan
+        </h2>
+        <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-1 mb-5">
+          {message ||
+            "Data nasabah tidak tersedia atau telah dihapus dari sistem."}
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/60 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Kembali ke Daftar Nasabah
+        </button>
       </div>
-    </DashboardLayout>
+    </div>
   );
 }
 
 export default function TarikNasabahPage() {
- const { id } = useParams();
+  const { id } = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const [loadingData, setLoadingData] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [nasabah, setNasabah] = useState(null);
   const [displayJumlah, setDisplayJumlah] = useState("");
   const [formData, setFormData] = useState({
     jumlah_tarik: 0,
@@ -84,79 +99,56 @@ export default function TarikNasabahPage() {
   const [confirmData, setConfirmData] = useState(null);
   const [isOffline, setIsOffline] = useState(false);
 
-  // 1. Manajamen Event Online/Offline
+  // Deteksi status koneksi jaringan (Wajib Online untuk transaksi tarik tunai)
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      setIsOffline(!navigator.onLine);
+    if (typeof window === "undefined") return;
+    setIsOffline(!navigator.onLine);
 
-      const goOnline = () => setIsOffline(false);
-      const goOffline = () => setIsOffline(true);
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
 
-      window.addEventListener("online", goOnline);
-      window.addEventListener("offline", goOffline);
-      return () => {
-        window.removeEventListener("online", goOnline);
-        window.removeEventListener("offline", goOffline);
-      };
-    }
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
 
-  // 2. Fungsi Fetch Data Nasabah
-  const fetchNasabah = async () => {
-    if (!id) return; // Mencegah fetch jika parameter id dari URL belum ter-load oleh Next.js
-    try {
-      setLoadingData(true);
+  // Fetch Detail Nasabah dengan TanStack Query + AbortSignal
+  const {
+    data: nasabah,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["petugas-detail-nasabah", id],
+    enabled: Boolean(id),
+    queryFn: async ({ signal }) => {
       const token = localStorage.getItem("bs_token");
       const res = await fetch(`/api/users/petugas/detail-nasabah/${id}`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal,
       });
       const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Gagal memuat data nasabah");
+      }
       const d = result.nasabah;
-      if (!d) throw new Error("Data tidak ditemukan");
-      setNasabah({
+      if (!d) {
+        throw new Error("Data nasabah tidak ditemukan");
+      }
+      return {
         nama: d.nama_lengkap || d.nickname || "Tanpa Nama",
         nik: d.nik || "-",
         saldo: Number(d.total_saldo || 0),
-      });
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setLoadingData(false);
-    }
-  };
+      };
+    },
+  });
 
-  // 3. Pemicu Fetch Data Saat ID Tersedia (Perbaikan Utama)
-  useEffect(() => {
-    if (id) {
-      fetchNasabah();
-    }
-  }, [id]);
-
-  const handleJumlahChange = (e) => {
-    const raw = e.target.value.replace(/[^0-9]/g, "");
-    setDisplayJumlah(raw ? formatNum(raw) : "");
-    setFormData((p) => ({ ...p, jumlah_tarik: parseInt(raw) || 0 }));
-  };
-
-  const handleSubmit = () => {
-    if (formData.jumlah_tarik <= 0)
-      return toast.error("Masukkan jumlah penarikan");
-    if (formData.jumlah_tarik > nasabah.saldo)
-      return toast.error(
-        `Saldo tidak cukup! Maksimal ${formatRp(nasabah.saldo)}`,
-      );
-    setConfirmData({
-      nasabah_name: nasabah.nama,
-      saldo_nasabah: nasabah.saldo,
-      jumlah_tarik: formData.jumlah_tarik,
-      catatan_tarik: formData.catatan_tarik,
-    });
-    setShowConfirm(true);
-  };
-
-  const submitTarik = async () => {
-    try {
-      setLoading(true);
+  // Mutasi Penarikan Saldo (Anti Double-Submit & Auto Cache Invalidation)
+  const tarikMutation = useMutation({
+    mutationFn: async (payload) => {
       const token = localStorage.getItem("bs_token");
       const res = await fetch("/api/transaksi/tarik", {
         method: "POST",
@@ -164,269 +156,449 @@ export default function TarikNasabahPage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ nasabah_id: parseInt(id), ...formData }),
+        body: JSON.stringify(payload),
       });
       const result = await res.json();
-      if (!res.ok) throw new Error(result.error || "Gagal memproses");
-      toast.success("Penarikan berhasil!");
+      if (!res.ok) {
+        throw new Error(result.error || "Gagal memproses penarikan saldo");
+      }
+      return result;
+    },
+    onSuccess: () => {
+      toast.success("Penarikan saldo nasabah berhasil dicatat");
       setShowConfirm(false);
       setFormData({ jumlah_tarik: 0, catatan_tarik: "" });
       setDisplayJumlah("");
-      fetchNasabah();
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
+      queryClient.invalidateQueries({
+        queryKey: ["petugas-detail-nasabah", id],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["petugas-nasabah"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["transaksi-riwayat"],
+      });
+    },
+    onError: (err) => {
+      toast.error(err.message || "Terjadi kesalahan saat memproses penarikan");
+    },
+  });
+
+  const handleJumlahChange = (e) => {
+    const raw = e.target.value.replace(/[^0-9]/g, "");
+    if (!raw) {
+      setDisplayJumlah("");
+      setFormData((prev) => ({ ...prev, jumlah_tarik: 0 }));
+      return;
     }
+
+    // Cegah input melebihi 9 digit / Rp 999.999.999
+    const limitedRaw = raw.slice(0, 9);
+    const numericValue = Math.min(parseInt(limitedRaw, 10) || 0, MAX_TARIK);
+
+    setDisplayJumlah(numericValue > 0 ? formatNum(numericValue) : "");
+    setFormData((prev) => ({ ...prev, jumlah_tarik: numericValue }));
   };
 
-  if (loadingData) return <LoadingState />;
-  if (!nasabah) return <ErrorState onBack={() => router.back()} />;
+  const handleSelectPreset = (nominal) => {
+    setDisplayJumlah(formatNum(nominal));
+    setFormData((prev) => ({ ...prev, jumlah_tarik: nominal }));
+  };
 
-  const saldoAkhir = nasabah.saldo - formData.jumlah_tarik;
+  const handleOpenConfirm = (e) => {
+    e.preventDefault();
+    if (isOffline) {
+      toast.error(
+        "Koneksi terputus. Penarikan saldo wajib dalam kondisi online.",
+      );
+      return;
+    }
+    if (formData.jumlah_tarik <= 0) {
+      toast.error("Masukkan nominal penarikan yang valid");
+      return;
+    }
+    if (formData.jumlah_tarik > nasabah.saldo) {
+      toast.error(`Saldo tidak mencukupi. Maksimal ${formatRp(nasabah.saldo)}`);
+      return;
+    }
+
+    setConfirmData({
+      nasabah_name: nasabah.nama,
+      saldo_nasabah: nasabah.saldo,
+      jumlah_tarik: formData.jumlah_tarik,
+      catatan_tarik: formData.catatan_tarik.trim(),
+    });
+    setShowConfirm(true);
+  };
+
+  const handleConfirmTarik = () => {
+    if (tarikMutation.isPending) return;
+    tarikMutation.mutate({
+      nasabah_id: parseInt(id, 10),
+      jumlah_tarik: formData.jumlah_tarik,
+      catatan_tarik: formData.catatan_tarik.trim(),
+    });
+  };
+
+  if (isLoading) return <LoadingSkeleton />;
+  if (isError || !nasabah) {
+    return <ErrorState message={error?.message} onBack={() => router.back()} />;
+  }
+
+  const saldoAkhir = Math.max(0, nasabah.saldo - formData.jumlah_tarik);
+  const isOverLimit = formData.jumlah_tarik > nasabah.saldo;
   const isValid =
     formData.jumlah_tarik > 0 && formData.jumlah_tarik <= nasabah.saldo;
-  const isOverLimit = formData.jumlah_tarik > nasabah.saldo;
+
+  const quickNominals = [20000, 50000, 100000, 200000, 500000];
 
   return (
-    <DashboardLayout>
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 pb-10">
-        <div className="max-w-md mx-auto space-y-3 pt-2">
-          {/* ── Top Nav ── */}
-          <div className="flex items-center justify-between py-2">
-            <button
-              onClick={() => router.back()}
-              className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-700 hover:text-emerald-600 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Kembali
-            </button>
-            <p className="text-[13px] font-bold text-slate-900 dark:text-white">
-              Penarikan Saldo
-            </p>
-            <div className="w-16" /> {/* spacer */}
-          </div>
-
-          {isOffline && (
-            <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 rounded-2xl p-4 flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-              <div>
-                <p className="text-[13px] font-bold text-red-800 dark:text-red-400">
-                  Fitur Tarik Saldo Wajib Online
-                </p>
-
-                <p className="text-[11px] text-red-600 dark:text-red-500 mt-0.5">
-                  Penarikan dana memerlukan validasi server langsung untuk
-                  mencegah selisih kas. Silakan cari sinyal terlebih dahulu.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* ── Card Nasabah ── */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
-            {/* Green strip top */}
-            <div className="h-1.5 bg-gradient-to-r from-emerald-500 to-emerald-400" />
-
-            <div className="p-5">
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-3">
-                Nasabah
-              </p>
-              <div className="flex items-center gap-4">
-                {/* Avatar */}
-                <div className="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/40 rounded-2xl flex items-center justify-center flex-shrink-0">
-                  <User className="w-6 h-6 text-emerald-600" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[15px] font-bold text-slate-900 dark:text-white truncate">
-                    {nasabah.nama}
-                  </p>
-                  <p className="text-[12px] text-slate-500 font-mono mt-0.5">
-                    {nasabah.nik}
-                  </p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-300 flex-shrink-0" />
-              </div>
-
-              {/* Saldo bar */}
-              <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-1.5">
-                    <Wallet className="w-3.5 h-3.5 text-slate-500" />
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      Saldo Tabungan
-                    </p>
-                  </div>
-                  <p className="text-[13px] font-bold text-slate-900 dark:text-white">
-                    {formatRp(nasabah.saldo)}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ── Input Nominal ── */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm p-5 space-y-1">
-            <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-              Jumlah Penarikan
-            </p>
-
-            {/* Big Amount Input */}
-            <div className="flex items-center gap-2 py-3">
-              <span className="text-[22px] font-bold text-slate-400">Rp</span>
-              <input
-                type="text"
-                disabled={isOffline}
-                value={displayJumlah}
-                onChange={handleJumlahChange}
-                placeholder="0"
-                className="flex-1 text-[32px] font-bold text-slate-900 dark:text-white bg-transparent outline-none placeholder:text-slate-200 w-full disabled:opacity-40"
-              />
-            </div>
-
-            {/* Divider */}
-            <div
-              className={`h-0.5 rounded-full transition-colors ${
-                isOverLimit
-                  ? "bg-red-400"
-                  : isValid
-                    ? "bg-emerald-400"
-                    : "bg-slate-100"
+    <div className="p-5 md:p-6 w-full space-y-5">
+      {/* ── Page Header ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+              Penarikan Saldo Nasabah
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                isOffline
+                  ? "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-400"
+                  : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400"
               }`}
-            />
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isOffline ? "bg-red-500" : "bg-emerald-500"
+                }`}
+              />
+              {isOffline ? "Offline" : "Server Terhubung"}
+            </span>
+          </div>
+          <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Pencairan saldo tabungan sampah tunai dengan validasi kas real-time
+          </p>
+        </div>
 
-            {/* Saldo setelah tarik */}
-            <div className="pt-1">
-              {isOverLimit ? (
-                <div className="flex items-center gap-2 mt-2">
-                  <AlertCircle className="w-3.5 h-3.5 text-red-500 flex-shrink-0" />
-                  <p className="text-[12px] font-semibold text-red-600">
-                    Melebihi saldo! Maksimal {formatRp(nasabah.saldo)}
-                  </p>
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors shadow-2xs"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
+          Kembali
+        </button>
+      </div>
+
+      {/* ── Offline Alert Banner ── */}
+      {isOffline && (
+        <div className="bg-red-50/80 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/60 rounded-xl p-4 flex items-start gap-3">
+          <WifiOff className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-[13px] font-semibold text-red-800 dark:text-red-300">
+              Koneksi Internet Terputus
+            </p>
+            <p className="text-[12px] text-red-600 dark:text-red-400 mt-0.5">
+              Transaksi penarikan saldo memerlukan sinkronisasi server langsung
+              untuk mencegah selisih kas. Hubungkan perangkat ke internet untuk
+              melanjutkan.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Main Equal-Height Grid ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left Column: Profil Nasabah & Ringkasan (Full Stretched Height) */}
+        <div className="lg:col-span-5 flex flex-col gap-5">
+          {/* Card Informasi Nasabah */}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Informasi Rekening
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 text-[11px] font-medium">
+                <ShieldCheck className="w-3 h-3" />
+                Terverifikasi
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shrink-0">
+                <User className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-bold text-slate-900 dark:text-white truncate">
+                  {nasabah.nama}
+                </p>
+                <p className="text-[12px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
+                  NIK: {nasabah.nik}
+                </p>
+              </div>
+            </div>
+
+            {/* Saldo Aktif Box */}
+            <div className="rounded-lg border border-sky-200/70 dark:border-sky-900/50 bg-sky-50/50 dark:bg-sky-950/20 p-3.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-700 dark:text-sky-400">
+                  <Wallet className="w-3.5 h-3.5" />
+                  Saldo Aktif Tersedia
                 </div>
-              ) : isValid ? (
-                <div className="flex items-center gap-2 mt-2">
-                  <CheckCircle className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-                  <p className="text-[12px] font-semibold text-emerald-700">
-                    Sisa saldo:{" "}
-                    <span className="font-bold">{formatRp(saldoAkhir)}</span>
-                  </p>
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400 mt-2">
-                  Saldo tersedia:{" "}
-                  <span className="font-semibold text-slate-600">
+                <span className="text-[11px] font-medium text-slate-400 tabular-nums">
+                  ID #{id}
+                </span>
+              </div>
+              <p className="text-[22px] font-bold text-sky-700 dark:text-sky-400 tabular-nums tracking-tight mt-1">
+                {formatRp(nasabah.saldo)}
+              </p>
+            </div>
+          </div>
+
+          {/* Card Ringkasan Kalkulasi (flex-1 agar sejajar dengan tinggi form kanan) */}
+          <div className="flex-1 flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-4">
+            <div className="space-y-3.5">
+              <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                <Receipt className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                <h2 className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                  Ringkasan Mutasi Saldo
+                </h2>
+              </div>
+
+              <div className="space-y-2.5 text-[12px]">
+                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
+                  <span>Saldo Awal</span>
+                  <span className="font-medium text-slate-900 dark:text-slate-200 tabular-nums">
                     {formatRp(nasabah.saldo)}
                   </span>
-                </p>
+                </div>
+                <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
+                  <span>Nominal Penarikan</span>
+                  <span
+                    className={`font-semibold tabular-nums ${
+                      formData.jumlah_tarik > 0
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    - {formatRp(formData.jumlah_tarik)}
+                  </span>
+                </div>
+
+                <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    Estimasi Sisa Saldo
+                  </span>
+                  <span
+                    className={`text-[15px] font-bold tabular-nums ${
+                      isOverLimit
+                        ? "text-red-600 dark:text-red-400"
+                        : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    {isOverLimit ? "Melebihi Saldo" : formatRp(saldoAkhir)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Info Catatan Kas */}
+            <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 p-3 flex items-start gap-2">
+              <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                Pastikan uang tunai yang diserahkan kepada nasabah sesuai dengan
+                nominal penarikan di atas sebelum konfirmasi.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Form Input Penarikan */}
+        <form
+          onSubmit={handleOpenConfirm}
+          className="lg:col-span-7 flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-5"
+        >
+          <div className="space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
+              <div className="flex items-center gap-2">
+                <Banknote className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="text-[14px] font-semibold text-slate-900 dark:text-white">
+                  Formulir Pencairan Dana
+                </h2>
+              </div>
+              {nasabah.saldo > 0 && (
+                <button
+                  type="button"
+                  disabled={isOffline || tarikMutation.isPending}
+                  onClick={() => handleSelectPreset(nasabah.saldo)}
+                  className="px-2.5 py-1 rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Tarik Semua Saldo
+                </button>
               )}
             </div>
 
-            {/* Quick amount chips */}
-            <div className="flex gap-2 pt-2 flex-wrap">
-              {[50000, 100000, 200000, 500000].map((nominal) => (
-                <button
-                  key={nominal}
-                  disabled={isOffline || nominal > nasabah.saldo}
-                  onClick={() => {
-                    setDisplayJumlah(formatNum(nominal));
-                    setFormData((p) => ({ ...p, jumlah_tarik: nominal }));
-                  }}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 disabled:opacity-30 disabled:cursor-not-allowed text-slate-700 rounded-xl text-[11px] font-semibold transition-all"
-                >
-                  {formatNum(nominal)}
-                </button>
-              ))}
-            </div>
-          </div>
+            {/* Input Nominal */}
+            <div className="space-y-2">
+              <label
+                htmlFor="nominal-tarik"
+                className="block text-[12px] font-medium text-slate-700 dark:text-slate-300"
+              >
+                Jumlah Penarikan (IDR) <span className="text-red-500">*</span>
+              </label>
 
-          {/* ── Catatan ── */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <FileText className="w-3.5 h-3.5 text-slate-500" />
-              <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Catatan{" "}
-                <span className="normal-case font-normal text-slate-400">
-                  (opsional)
+              <div
+                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border bg-slate-50/50 dark:bg-slate-950/50 transition-colors ${
+                  isOverLimit
+                    ? "border-red-400 dark:border-red-800 ring-2 ring-red-500/10"
+                    : isValid
+                      ? "border-emerald-500/70 dark:border-emerald-700 ring-2 ring-emerald-500/10"
+                      : "border-slate-200/80 dark:border-slate-800 focus-within:border-emerald-500"
+                }`}
+              >
+                <span className="text-[16px] font-semibold text-slate-400 select-none">
+                  Rp
                 </span>
-              </p>
-            </div>
-            <textarea
-              value={formData.catatan_tarik}
-              onChange={(e) =>
-                setFormData((p) => ({ ...p, catatan_tarik: e.target.value }))
-              }
-              rows={2}
-              placeholder="Keterangan penarikan..."
-              className="w-full bg-transparent outline-none text-[13px] font-medium text-slate-800 dark:text-slate-200 placeholder:text-slate-300 resize-none"
-            />
-          </div>
+                <input
+                  id="nominal-tarik"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={11}
+                  required
+                  disabled={isOffline || tarikMutation.isPending}
+                  value={displayJumlah}
+                  onChange={handleJumlahChange}
+                  placeholder="0"
+                  className="w-full bg-transparent text-[26px] font-bold text-slate-900 dark:text-white tabular-nums outline-none placeholder:text-slate-300 dark:placeholder:text-slate-700 disabled:opacity-50"
+                />
+              </div>
 
-          {/* ── Summary ── */}
-          {isValid && (
-            <div className="bg-emerald-600 rounded-3xl p-5 space-y-3">
-              <p className="text-[11px] font-semibold text-emerald-200 uppercase tracking-wider">
-                Ringkasan Transaksi
-              </p>
-              <div className="space-y-2">
-                {[
-                  { label: "Nasabah", value: nasabah.nama },
-                  {
-                    label: "Jumlah Tarik",
-                    value: formatRp(formData.jumlah_tarik),
-                  },
-                  { label: "Saldo Saat Ini", value: formatRp(nasabah.saldo) },
-                ].map(({ label, value }) => (
-                  <div
-                    key={label}
-                    className="flex justify-between items-center"
-                  >
-                    <span className="text-[12px] text-emerald-200">
-                      {label}
-                    </span>
-                    <span className="text-[12px] font-semibold text-white">
-                      {value}
-                    </span>
-                  </div>
-                ))}
-                <div className="pt-2 border-t border-emerald-500 flex justify-between items-center">
-                  <span className="text-[13px] font-semibold text-emerald-100">
-                    Saldo Akhir
-                  </span>
-                  <span className="text-[18px] font-bold text-white">
+              {/* Validation Feedback */}
+              <div className="min-h-[20px]">
+                {isOverLimit ? (
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-600 dark:text-red-400 tabular-nums">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Nominal melebihi batas saldo tersedia (
+                    {formatRp(nasabah.saldo)})
+                  </p>
+                ) : isValid ? (
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    Nominal valid. Sisa saldo setelah transaksi:{" "}
                     {formatRp(saldoAkhir)}
-                  </span>
-                </div>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Masukkan angka nominal penarikan atau pilih pecahan cepat di
+                    bawah.
+                  </p>
+                )}
               </div>
             </div>
-          )}
 
-          {/* ── Submit ── */}
-          <button
-            onClick={handleSubmit}
-            disabled={loading || !isValid || isOffline}
-            className="w-full py-4 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 text-white disabled:text-slate-400 font-semibold rounded-2xl transition-all disabled:cursor-not-allowed flex items-center justify-center gap-2 text-[14px] shadow-lg shadow-emerald-600/25 disabled:shadow-none active:scale-[0.98]"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Memproses...
-              </>
-            ) : (
-              <>
-                <ArrowDownCircle className="w-4 h-4" /> Konfirmasi Penarikan
-              </>
-            )}
-          </button>
-        </div>
+            {/* Quick Amount Chips */}
+            <div className="space-y-2">
+              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Nominal Cepat
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {quickNominals.map((nominal) => {
+                  const isSelected = formData.jumlah_tarik === nominal;
+                  const isDisabled =
+                    isOffline ||
+                    tarikMutation.isPending ||
+                    nominal > nasabah.saldo;
+
+                  return (
+                    <button
+                      key={nominal}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => handleSelectPreset(nominal)}
+                      className={`px-3 py-1.5 rounded-lg border text-[11px] font-medium tabular-nums transition-colors ${
+                        isSelected
+                          ? "border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300"
+                          : "border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      } disabled:opacity-35 disabled:cursor-not-allowed`}
+                    >
+                      Rp {formatNum(nominal)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Catatan Transaksi */}
+            <div className="space-y-2">
+              <label
+                htmlFor="catatan-tarik"
+                className="flex items-center gap-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300"
+              >
+                <FileText className="w-3.5 h-3.5 text-slate-400" />
+                Catatan Transaksi
+                <span className="text-[11px] font-normal text-slate-400">
+                  (Opsional)
+                </span>
+              </label>
+              <textarea
+                id="catatan-tarik"
+                rows={3}
+                maxLength={200}
+                disabled={isOffline || tarikMutation.isPending}
+                value={formData.catatan_tarik}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    catatan_tarik: e.target.value,
+                  }))
+                }
+                placeholder="Contoh: Pencairan tabungan rutin bulan ini..."
+                className="w-full rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 px-3.5 py-2.5 text-[12px] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 outline-none focus:border-emerald-500 transition-colors resize-none disabled:opacity-50"
+              />
+            </div>
+          </div>
+
+          {/* Action Footer (Selalu rata bawah) */}
+          <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={tarikMutation.isPending}
+              onClick={() => router.back()}
+              className="px-4 py-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={!isValid || isOffline || tarikMutation.isPending}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium transition-colors shadow-2xs disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              {tarikMutation.isPending ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Memproses...
+                </>
+              ) : (
+                <>
+                  <ArrowDownCircle className="w-3.5 h-3.5" />
+                  Konfirmasi Penarikan
+                </>
+              )}
+            </button>
+          </div>
+        </form>
       </div>
 
+      {/* Modal Konfirmasi */}
       <ConfirmTarikModal
         isOpen={showConfirm}
-        onClose={() => setShowConfirm(false)}
-        onConfirm={submitTarik}
+        onClose={() => {
+          if (!tarikMutation.isPending) setShowConfirm(false);
+        }}
+        onConfirm={handleConfirmTarik}
         data={confirmData}
-        loading={loading}
+        loading={tarikMutation.isPending}
       />
-    </DashboardLayout>
+    </div>
   );
 }

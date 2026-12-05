@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {
+  useQuery,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import MasterSampahModal from "@/components/admin/master-sampah/MasterSampahModal";
 import {
@@ -17,136 +22,181 @@ import {
   Layers,
   Inbox,
   Loader2,
+  X,
 } from "lucide-react";
 
 const CATEGORIES = [
   { value: "SEMUA", label: "Semua", icon: LayoutGrid, color: "emerald" },
-  { value: "PLASTIK", label: "Plastik", icon: Recycle, color: "blue" },
+  { value: "PLASTIK", label: "Plastik", icon: Recycle, color: "sky" },
+  { value: "KERTAS", label: "Kertas", icon: FileText, color: "emerald" },
   { value: "LOGAM", label: "Logam", icon: Wrench, color: "slate" },
-  { value: "KERTAS", label: "Kertas", icon: FileText, color: "amber" },
-  { value: "LAINNYA", label: "Lainnya", icon: Layers, color: "orange" },
-  { value: "CAMPURAN", label: "Campuran", icon: Package, color: "purple" },
+  { value: "CAMPURAN", label: "Campuran", icon: Package, color: "indigo" },
+  { value: "LAINNYA", label: "Lainnya", icon: Layers, color: "neutral" },
 ];
 
+// Palet Warna Kategori Sampah (Cool-Eco Analogous + Neutral Slate)
 const CATEGORY_STYLE = {
-  PLASTIK: { badge: "bg-blue-50 text-blue-600 ring-blue-100", dot: "bg-blue-500" },
-  LOGAM: { badge: "bg-slate-100 text-slate-600 ring-slate-200", dot: "bg-slate-500" },
-  KERTAS: { badge: "bg-amber-50 text-amber-600 ring-amber-100", dot: "bg-amber-500" },
-  LAINNYA: { badge: "bg-orange-50 text-orange-500 ring-orange-100", dot: "bg-orange-500" },
-  CAMPURAN: { badge: "bg-purple-50 text-purple-600 ring-purple-100", dot: "bg-purple-500" },
+  PLASTIK: {
+    badge:
+      "bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-950/60 dark:text-sky-400 dark:border-sky-800/60",
+    dot: "bg-[#0ea5e9]",
+  },
+  KERTAS: {
+    badge:
+      "bg-emerald-50 text-emerald-700 border-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800/60",
+    dot: "bg-[#10b981]",
+  },
+  LOGAM: {
+    badge:
+      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+    dot: "bg-[#475569]",
+  },
+  CAMPURAN: {
+    badge:
+      "bg-indigo-50 text-indigo-700 border-indigo-200/70 dark:bg-indigo-950/60 dark:text-indigo-400 dark:border-indigo-800/60",
+    dot: "bg-[#6366f1]",
+  },
+  LAINNYA: {
+    badge:
+      "bg-slate-50 text-slate-600 border-slate-200/70 dark:bg-slate-800/70 dark:text-slate-400 dark:border-slate-700/70",
+    dot: "bg-[#94a3b8]",
+  },
 };
 
 const TAB_ACTIVE_STYLE = {
   emerald:
     "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-800",
-  blue:
-    "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-400 dark:ring-blue-800",
+  sky:
+    "bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-950/60 dark:text-sky-400 dark:ring-sky-800",
   slate:
-    "bg-slate-100 text-slate-800 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
-  amber:
-    "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-400 dark:ring-amber-800",
-  orange:
-    "bg-orange-50 text-orange-700 ring-1 ring-orange-200/80 dark:bg-orange-950/60 dark:text-orange-400 dark:ring-orange-800",
-  purple:
-    "bg-purple-50 text-purple-700 ring-1 ring-purple-200/80 dark:bg-purple-950/60 dark:text-purple-400 dark:ring-purple-800",
+    "bg-slate-100 text-slate-800 ring-1 ring-slate-300/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
+  indigo:
+    "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-400 dark:ring-indigo-800",
+  neutral:
+    "bg-slate-100 text-slate-700 ring-1 ring-slate-200/80 dark:bg-slate-800/80 dark:text-slate-300 dark:ring-slate-700",
 };
 
-const itemsPerPage = 20;
+const ITEMS_PER_PAGE = 20;
 
-const formatRupiah = (num) =>
-  new Intl.NumberFormat("id-ID", {
+const handleAuthRedirect = () => {
+  localStorage.clear();
+  window.location.href = "/auth/login";
+};
+
+const formatRupiah = (num) => {
+  const value = Number(num) || 0;
+  return new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
-  }).format(num);
+  }).format(value);
+};
+
+async function fetchMasterSampah({ queryKey, signal }) {
+  const [, { activeTab, appliedSearch, currentPage }] = queryKey;
+
+  const token = localStorage.getItem("bs_token");
+  if (!token) {
+    handleAuthRedirect();
+    throw new Error("Token tidak ditemukan, silakan login ulang");
+  }
+
+  const queryParams = new URLSearchParams({
+    showAll: "true",
+    page: String(currentPage),
+    limit: String(ITEMS_PER_PAGE),
+  });
+
+  if (activeTab !== "SEMUA") {
+    queryParams.append("category", activeTab);
+  }
+  if (appliedSearch !== "") {
+    queryParams.append("search", appliedSearch);
+  }
+
+  const res = await fetch(
+    `/api/master-data/master-sampah?${queryParams.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }
+  );
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      handleAuthRedirect();
+      throw new Error("Sesi berakhir, silakan login ulang");
+    }
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.message || "Gagal mengambil data master sampah");
+  }
+
+  const json = await res.json();
+  return {
+    data: Array.isArray(json?.data) ? json.data : [],
+    total: Number(json?.total) || 0,
+  };
+}
 
 export default function MasterSampahPage() {
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [tableLoading, setTableLoading] = useState(false);
+  const queryClient = useQueryClient();
 
-  const [dataList, setDataList] = useState([]);
-  const [totalData, setTotalData] = useState(0);
   const [activeTab, setActiveTab] = useState("SEMUA");
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+
   const [showModal, setShowModal] = useState(false);
   const [editData, setEditData] = useState(null);
 
-  const fetchData = async (isFirstLoad = false) => {
-    try {
-      if (isFirstLoad) {
-        setInitialLoading(true);
-      } else {
-        setTableLoading(true);
-      }
-
-      const token = localStorage.getItem("bs_token");
-      if (!token) {
-        window.location.href = "/auth/login";
-        return;
-      }
-
-      const queryParams = new URLSearchParams({
-        showAll: "true",
-        page: currentPage.toString(),
-        limit: itemsPerPage.toString(),
+  // Debounce input pencarian 450ms sebelum mengubah queryKey aktif
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = searchInput.trim();
+      setAppliedSearch((prev) => {
+        if (prev !== trimmed) {
+          setCurrentPage(1);
+        }
+        return trimmed;
       });
+    }, 450);
 
-      if (activeTab !== "SEMUA") {
-        queryParams.append("category", activeTab);
-      }
-      if (searchTerm.trim() !== "") {
-        queryParams.append("search", searchTerm.trim());
-      }
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
-      const res = await fetch(
-        `/api/master-data/master-sampah?${queryParams.toString()}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          localStorage.clear();
-          window.location.href = "/auth/login";
-          return;
-        }
-        throw new Error("Gagal mengambil data");
-      }
-      const json = await res.json();
-
-      setDataList(json.data || []);
-      setTotalData(json.total || 0);
-    } catch (err) {
-      toast.error("Gagal memuat data master sampah");
-    } finally {
-      setInitialLoading(false);
-      setTableLoading(false);
-    }
-  };
+  const {
+    data: response = { data: [], total: 0 },
+    isLoading,
+    isFetching,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ["admin-master-sampah", { activeTab, appliedSearch, currentPage }],
+    queryFn: fetchMasterSampah,
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+  });
 
   useEffect(() => {
-    fetchData(true);
-  }, []);
-
-  useEffect(() => {
-    if (!initialLoading) {
-      fetchData(false);
+    if (isError && error) {
+      toast.error(error.message || "Gagal memuat data master sampah");
     }
-  }, [activeTab, currentPage, searchTerm]);
+  }, [isError, error]);
+
+  const dataList = Array.isArray(response.data) ? response.data : [];
+  const totalData = response.total || 0;
+  const totalPages = Math.ceil(totalData / ITEMS_PER_PAGE);
 
   const handleTabChange = (catValue) => {
     setActiveTab(catValue);
     setCurrentPage(1);
   };
 
-  const handleSearchChange = (e) => {
-    setSearchTerm(e.target.value);
+  const handleClearSearch = () => {
+    setSearchInput("");
+    setAppliedSearch("");
     setCurrentPage(1);
   };
-
-  const totalPages = Math.ceil(totalData / itemsPerPage);
 
   const handleEdit = (item) => {
     setEditData(item);
@@ -156,10 +206,12 @@ export default function MasterSampahPage() {
   const handleModalClose = (shouldRefresh) => {
     setShowModal(false);
     setEditData(null);
-    if (shouldRefresh) fetchData(false);
+    if (shouldRefresh) {
+      queryClient.invalidateQueries({ queryKey: ["admin-master-sampah"] });
+    }
   };
 
-  if (initialLoading) {
+  if (isLoading) {
     return (
       <div className="p-5 md:p-6 w-full">
         <div className="animate-pulse space-y-5">
@@ -178,13 +230,16 @@ export default function MasterSampahPage() {
               />
             ))}
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 space-y-3">
-            {[...Array(6)].map((_, i) => (
-              <div
-                key={i}
-                className="h-10 bg-slate-100 dark:bg-slate-800/60 rounded-lg"
-              />
-            ))}
+          <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="h-9 bg-slate-50/90 dark:bg-slate-800/50 border-b border-slate-200/70 dark:border-slate-800" />
+            <div className="p-4 space-y-2.5">
+              {[...Array(8)].map((_, i) => (
+                <div
+                  key={i}
+                  className="h-10 bg-slate-100 dark:bg-slate-800/60 rounded-lg"
+                />
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -200,7 +255,7 @@ export default function MasterSampahPage() {
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Master Sampah
             </h1>
-            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs">
+            <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
               {totalData} Barang
             </span>
           </div>
@@ -210,6 +265,7 @@ export default function MasterSampahPage() {
         </div>
 
         <button
+          type="button"
           onClick={() => {
             setEditData(null);
             setShowModal(true);
@@ -230,6 +286,7 @@ export default function MasterSampahPage() {
             return (
               <button
                 key={cat.value}
+                type="button"
                 onClick={() => handleTabChange(cat.value)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium transition-all ${
                   isActive
@@ -244,23 +301,33 @@ export default function MasterSampahPage() {
           })}
         </div>
 
-        {/* Search Input */}
+        {/* Search Input dengan Debounce */}
         <div className="relative w-full lg:w-64 shrink-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
           <input
             type="text"
-            value={searchTerm}
-            onChange={handleSearchChange}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Cari nama barang atau keterangan..."
-            className="w-full pl-8 pr-3 py-1.5 text-[12px] rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all shadow-2xs"
+            className="w-full pl-8 pr-8 py-1.5 text-[12px] rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all shadow-2xs"
           />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              title="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Data Display Table Container */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs relative min-h-[300px]">
-        {/* Overlay spinner saat data tabel sedang di-fetch */}
-        {tableLoading && (
+        {/* Overlay spinner saat query berjalan di latar belakang */}
+        {isFetching && (
           <div className="absolute inset-0 bg-white/60 dark:bg-slate-900/60 backdrop-blur-[1px] z-10 flex items-center justify-center transition-all">
             <div className="flex items-center gap-2 bg-white dark:bg-slate-800 px-3.5 py-1.5 rounded-lg shadow-sm border border-slate-200/80 dark:border-slate-700">
               <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin" />
@@ -319,7 +386,7 @@ export default function MasterSampahPage() {
                     className="grid grid-cols-[40px_2fr_1.8fr_1fr_1fr_1fr_80px_48px] gap-3 items-center px-4 py-2.5 hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors"
                   >
                     <span className="text-[12px] text-slate-400 font-medium tabular-nums">
-                      {(currentPage - 1) * itemsPerPage + index + 1}
+                      {(currentPage - 1) * ITEMS_PER_PAGE + index + 1}
                     </span>
 
                     <div className="flex items-center gap-2 min-w-0">
@@ -369,6 +436,7 @@ export default function MasterSampahPage() {
 
                     <div className="flex justify-end">
                       <button
+                        type="button"
                         onClick={() => handleEdit(item)}
                         className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
                         title="Edit Barang"
@@ -392,7 +460,7 @@ export default function MasterSampahPage() {
                     className="flex items-center gap-2.5 px-3.5 py-2.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                   >
                     <span className="text-[11px] text-slate-400 font-medium w-5 shrink-0 tabular-nums">
-                      {(currentPage - 1) * itemsPerPage + index + 1}
+                      {(currentPage - 1) * ITEMS_PER_PAGE + index + 1}
                     </span>
 
                     <span
@@ -413,7 +481,7 @@ export default function MasterSampahPage() {
                         {formatRupiah(item.harga_pusat)}
                       </span>
                       <span className="text-[9.5px] text-slate-400 block tabular-nums">
-                        {formatRupiah(item.batas_bawah)}–
+                        {formatRupiah(item.batas_bawah)} -{" "}
                         {formatRupiah(item.batas_atas)}
                       </span>
                     </div>
@@ -429,6 +497,7 @@ export default function MasterSampahPage() {
                     </span>
 
                     <button
+                      type="button"
                       onClick={() => handleEdit(item)}
                       className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors shrink-0"
                       title="Edit"
@@ -443,11 +512,11 @@ export default function MasterSampahPage() {
             {/* Pagination Controls */}
             {totalPages > 1 && (
               <div className="px-4 py-2.5 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between">
-                <p className="text-[12px] text-slate-500 dark:text-slate-400">
+                <p className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
                   Menampilkan{" "}
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
-                    {(currentPage - 1) * itemsPerPage + 1}–
-                    {Math.min(currentPage * itemsPerPage, totalData)}
+                    {(currentPage - 1) * ITEMS_PER_PAGE + 1} -{" "}
+                    {Math.min(currentPage * ITEMS_PER_PAGE, totalData)}
                   </span>{" "}
                   dari{" "}
                   <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -457,9 +526,10 @@ export default function MasterSampahPage() {
                 </p>
                 <div className="flex items-center gap-1.5">
                   <button
+                    type="button"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1 || tableLoading}
-                    className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    disabled={currentPage === 1 || isFetching}
+                    className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
@@ -467,11 +537,12 @@ export default function MasterSampahPage() {
                     {currentPage} / {totalPages}
                   </span>
                   <button
+                    type="button"
                     onClick={() =>
                       setCurrentPage((p) => Math.min(totalPages, p + 1))
                     }
-                    disabled={currentPage === totalPages || tableLoading}
-                    className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    disabled={currentPage === totalPages || isFetching}
+                    className="p-1.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>

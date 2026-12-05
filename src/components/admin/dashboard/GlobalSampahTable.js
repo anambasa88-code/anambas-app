@@ -20,57 +20,62 @@ const formatNumberId = (value, decimals = 0) => {
 const CATEGORIES = [
   { value: "SEMUA", label: "Semua", icon: LayoutGrid },
   { value: "PLASTIK", label: "Plastik", icon: Recycle },
-  { value: "LOGAM", label: "Logam", icon: Wrench },
   { value: "KERTAS", label: "Kertas", icon: FileText },
-  { value: "LAINNYA", label: "Lainnya", icon: Layers },
+  { value: "LOGAM", label: "Logam", icon: Wrench },
   { value: "CAMPURAN", label: "Campuran", icon: Package },
+  { value: "LAINNYA", label: "Lainnya", icon: Layers },
 ];
 
 const TAB_ACTIVE_STYLE = {
   SEMUA:
-    "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-800",
+    "bg-slate-900 text-white ring-1 ring-slate-900 dark:bg-white dark:text-slate-900 dark:ring-white",
   PLASTIK:
-    "bg-blue-50 text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-950/60 dark:text-blue-400 dark:ring-blue-800",
-  LOGAM:
-    "bg-slate-100 text-slate-800 ring-1 ring-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
+    "bg-sky-50 text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-950/60 dark:text-sky-400 dark:ring-sky-800",
   KERTAS:
-    "bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/60 dark:text-amber-400 dark:ring-amber-800",
-  LAINNYA:
-    "bg-orange-50 text-orange-700 ring-1 ring-orange-200/80 dark:bg-orange-950/60 dark:text-orange-400 dark:ring-orange-800",
+    "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-800",
+  LOGAM:
+    "bg-slate-100 text-slate-800 ring-1 ring-slate-300/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700",
   CAMPURAN:
-    "bg-purple-50 text-purple-700 ring-1 ring-purple-200/80 dark:bg-purple-950/60 dark:text-purple-400 dark:ring-purple-800",
+    "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-950/60 dark:text-indigo-400 dark:ring-indigo-800",
+  LAINNYA:
+    "bg-slate-100/80 text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-800/80 dark:text-slate-400 dark:ring-slate-700",
 };
 
 const CATEGORY_STYLE = {
   PLASTIK: {
     badge:
-      "bg-blue-50 text-blue-700 border-blue-200/60 dark:bg-blue-950/50 dark:text-blue-400 dark:border-blue-800/50",
-    dot: "bg-blue-500",
+      "bg-sky-50 text-sky-700 border-sky-200/60 dark:bg-sky-950/50 dark:text-sky-400 dark:border-sky-800/50",
+    dot: "bg-sky-500",
+    bar: "bg-sky-500",
     icon: Recycle,
-  },
-  LOGAM: {
-    badge:
-      "bg-slate-100 text-slate-700 border-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
-    dot: "bg-slate-500",
-    icon: Wrench,
   },
   KERTAS: {
     badge:
-      "bg-amber-50 text-amber-700 border-amber-200/60 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800/50",
-    dot: "bg-amber-500",
+      "bg-emerald-50 text-emerald-700 border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800/50",
+    dot: "bg-emerald-500",
+    bar: "bg-emerald-500",
     icon: FileText,
   },
-  LAINNYA: {
+  LOGAM: {
     badge:
-      "bg-orange-50 text-orange-700 border-orange-200/60 dark:bg-orange-950/50 dark:text-orange-400 dark:border-orange-800/50",
-    dot: "bg-orange-500",
-    icon: Layers,
+      "bg-slate-100 text-slate-700 border-slate-300/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+    dot: "bg-slate-600",
+    bar: "bg-slate-600",
+    icon: Wrench,
   },
   CAMPURAN: {
     badge:
-      "bg-purple-50 text-purple-700 border-purple-200/60 dark:bg-purple-950/50 dark:text-purple-400 dark:border-purple-800/50",
-    dot: "bg-purple-500",
+      "bg-indigo-50 text-indigo-700 border-indigo-200/60 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800/50",
+    dot: "bg-indigo-500",
+    bar: "bg-indigo-500",
     icon: Package,
+  },
+  LAINNYA: {
+    badge:
+      "bg-slate-50 text-slate-600 border-slate-200/80 dark:bg-slate-800/60 dark:text-slate-400 dark:border-slate-700/70",
+    dot: "bg-slate-400",
+    bar: "bg-slate-400",
+    icon: Layers,
   },
 };
 
@@ -238,7 +243,7 @@ export default function GlobalSampahTable({
                         <div className="flex items-center justify-end gap-2.5">
                           <div className="hidden sm:block w-16 bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                             <div
-                              className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                              className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
                               style={{ width: `${percentage}%` }}
                             />
                           </div>

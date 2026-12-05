@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
   AlertTriangle,
@@ -9,185 +9,301 @@ import {
   ReceiptText,
   ShieldAlert,
   Hash,
+  Banknote,
+  CheckCircle2,
 } from "lucide-react";
+
+const MIN_ALASAN_LENGTH = 15;
+const MAX_ALASAN_LENGTH = 250;
+
+const QUICK_REASONS = [
+  "Kesalahan input berat atau jenis sampah saat penimbangan",
+  "Salah memilih akun nasabah tujuan transaksi",
+  "Duplikasi pencatatan transaksi oleh petugas",
+];
+
+const formatRupiah = (angka) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+  }).format(Number(angka) || 0);
 
 export default function CancelTransaksiModal({
   isOpen,
   onClose,
   onConfirm,
   transaction,
+  loading: externalLoading = false,
 }) {
   const [alasan, setAlasan] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [internalLoading, setInternalLoading] = useState(false);
+
+  const isSubmitting = externalLoading || internalLoading;
+
+  useEffect(() => {
+    if (!isOpen) {
+      setAlasan("");
+      setConfirmed(false);
+      return;
+    }
+
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !isSubmitting) {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen || !transaction) return null;
 
   const transactionId =
     transaction.group_id ||
     transaction.id_setor ||
-    transaction.id_tarik;
+    transaction.id_tarik ||
+    "-";
+
+  const nominalTransaksi =
+    transaction.totalGroupRp ??
+    (transaction.jenis === "SETOR"
+      ? Number(transaction.total_rp || 0)
+      : Number(transaction.jumlah_tarik || 0));
+
+  const trimmedLength = alasan.trim().length;
+  const remainingChars = Math.max(0, MIN_ALASAN_LENGTH - trimmedLength);
+  const isLengthValid = trimmedLength >= MIN_ALASAN_LENGTH;
+  const canSubmit = isLengthValid && confirmed && !isSubmitting;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!alasan.trim()) return;
-    setLoading(true);
+    if (!canSubmit) return;
+
+    setInternalLoading(true);
     try {
       await onConfirm(transaction, alasan.trim());
-      setAlasan("");
     } finally {
-      setLoading(false);
+      setInternalLoading(false);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center"
-      style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cancel-modal-title"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-950/60 backdrop-blur-[2px] animate-in fade-in duration-150"
     >
-      {/* Backdrop close */}
-      <div className="absolute inset-0" onClick={!loading ? onClose : undefined} />
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0"
+        onClick={!isSubmitting ? onClose : undefined}
+      />
 
-      <div className="relative w-full sm:max-w-lg bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800">
-        
+      <div className="relative w-full sm:max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xl max-h-[92dvh] flex flex-col overflow-hidden">
         {/* Mobile drag handle */}
-        <div className="sm:hidden flex justify-center pt-3 pb-1 shrink-0">
-          <div className="h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-700" />
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+          <div className="h-1 w-9 rounded-full bg-slate-200 dark:bg-slate-700" />
         </div>
 
-        {/* ── Header ── */}
-        <div className="shrink-0 px-6 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/30">
-                <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
-                  Batalkan Transaksi
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tindakan ini tidak dapat dikembalikan
-                </p>
-              </div>
+        {/* Header */}
+        <div className="shrink-0 px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200/80 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40">
+              <AlertTriangle className="h-4 w-4 text-red-600 dark:text-red-400" />
             </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-300 transition disabled:opacity-40"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div>
+              <h2
+                id="cancel-modal-title"
+                className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight"
+              >
+                Batalkan Transaksi
+              </h2>
+              <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Tindakan permanen dan tercatat di log audit sistem
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Tutup modal"
+            className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition disabled:opacity-40"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* ── Scrollable body ── */}
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
-
-            {/* Detail Card */}
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
-              <div className="bg-slate-50 dark:bg-slate-800/50 px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
-                <p className="text-[11px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">
-                  Detail Transaksi
+        {/* Form Body */}
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-col flex-1 overflow-hidden"
+        >
+          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            {/* Ringkasan Transaksi */}
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Ringkasan Transaksi
                 </p>
               </div>
 
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {/* ID */}
-                <div className="flex items-center justify-between px-4 py-3 gap-4">
-                  <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
-                    <Hash className="h-3.5 w-3.5" />
-                    <span className="text-sm">ID Transaksi</span>
-                  </div>
-                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 text-right break-all">
-                    {transactionId}
+              <div className="divide-y divide-slate-200/60 dark:divide-slate-800/80 text-[12px]">
+                <div className="flex items-center justify-between px-3.5 py-2 gap-4">
+                  <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
+                    <Hash className="h-3.5 w-3.5 text-slate-400" />
+                    ID Transaksi
+                  </span>
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                    #{transactionId}
                   </span>
                 </div>
 
-                {/* Jenis */}
-                <div className="flex items-center justify-between px-4 py-3 gap-4">
-                  <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
-                    <ReceiptText className="h-3.5 w-3.5" />
-                    <span className="text-sm">Jenis</span>
-                  </div>
-                  <span className="inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {transaction.jenis}
+                <div className="flex items-center justify-between px-3.5 py-2 gap-4">
+                  <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
+                    <ReceiptText className="h-3.5 w-3.5 text-slate-400" />
+                    Jenis
+                  </span>
+                  <span className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    {transaction.jenis || "-"}
                   </span>
                 </div>
 
-                {/* Nasabah */}
-                <div className="flex items-center justify-between px-4 py-3 gap-4">
-                  <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
-                    <User className="h-3.5 w-3.5" />
-                    <span className="text-sm">Nasabah</span>
-                  </div>
-                  <span className="text-sm font-medium text-slate-800 dark:text-slate-100 text-right break-words max-w-[60%]">
-                    {transaction.nasabah?.nama_lengkap || "–"}
+                <div className="flex items-center justify-between px-3.5 py-2 gap-4">
+                  <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
+                    <User className="h-3.5 w-3.5 text-slate-400" />
+                    Nasabah
+                  </span>
+                  <span className="font-medium text-slate-800 dark:text-slate-200 text-right truncate max-w-[60%]">
+                    {transaction.nasabah?.nama_lengkap || "-"}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between px-3.5 py-2 gap-4">
+                  <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
+                    <Banknote className="h-3.5 w-3.5 text-slate-400" />
+                    Nominal
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white tabular-nums">
+                    {formatRupiah(nominalTransaksi)}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Warning Banner */}
-            <div className="flex gap-3 rounded-xl border border-amber-200 dark:border-amber-800/50 bg-amber-50 dark:bg-amber-950/30 p-4">
+            {/* Banner Peringatan */}
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 p-3">
               <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
-                Pembatalan akan tercatat dalam <span className="font-semibold">audit sistem</span> dan tidak dapat dikembalikan setelah dikonfirmasi.
+              <p className="text-[12px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                Saldo nasabah terkait akan dikalkulasi ulang secara otomatis dan status transaksi tidak dapat dipulihkan.
               </p>
             </div>
 
-            {/* Textarea */}
+            {/* Input Alasan Ketat */}
             <div>
-              <label className="flex items-center gap-1 mb-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Alasan Pembatalan
-                <span className="text-red-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="alasan-batal"
+                  className="text-[12px] font-semibold text-slate-700 dark:text-slate-300"
+                >
+                  Alasan Pembatalan <span className="text-red-500">*</span>
+                </label>
+                <span
+                  className={`text-[11px] font-medium tabular-nums ${
+                    isLengthValid
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-slate-400"
+                  }`}
+                >
+                  {trimmedLength}/{MAX_ALASAN_LENGTH} karakter
+                </span>
+              </div>
 
               <textarea
+                id="alasan-batal"
                 required
-                rows={4}
+                rows={3}
+                minLength={MIN_ALASAN_LENGTH}
+                maxLength={MAX_ALASAN_LENGTH}
+                disabled={isSubmitting}
                 value={alasan}
                 onChange={(e) => setAlasan(e.target.value)}
-                placeholder="Jelaskan alasan pembatalan secara detail..."
-                className="w-full resize-none rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-3.5 text-sm text-slate-800 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 dark:focus:border-red-500 transition-all"
+                placeholder={`Tuliskan alasan pembatalan secara spesifik (minimal ${MIN_ALASAN_LENGTH} karakter)...`}
+                className="w-full resize-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 px-3 py-2 text-[12px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition disabled:opacity-60"
               />
 
-              <div className="mt-1.5 flex items-center justify-between">
-                <p className="text-xs text-slate-400">
-                  Alasan tersimpan dalam riwayat transaksi
-                </p>
-                <p className={`text-xs tabular-nums ${alasan.length > 0 ? "text-slate-500" : "text-slate-300"}`}>
-                  {alasan.length} karakter
-                </p>
+              {/* Indikator Syarat Karakter Minimal */}
+              <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                {isLengthValid ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Syarat panjang alasan terpenuhi
+                  </span>
+                ) : (
+                  <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                    Wajib diisi minimal{" "}
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {MIN_ALASAN_LENGTH} karakter
+                    </span>{" "}
+                    ({remainingChars} karakter lagi)
+                  </span>
+                )}
+              </div>
+
+              {/* Template Alasan Cepat */}
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {QUICK_REASONS.map((reason) => (
+                  <button
+                    key={reason}
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => setAlasan(reason)}
+                    className="text-left px-2 py-1 rounded-md border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300 transition"
+                  >
+                    {reason}
+                  </button>
+                ))}
               </div>
             </div>
+
+            {/* Checkbox Konfirmasi Ketat */}
+            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={isSubmitting}
+                onChange={(e) => setConfirmed(e.target.checked)}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-red-600 focus:ring-red-500/30"
+              />
+              <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                Saya memastikan data pembatalan ini benar dan siap dipertanggungjawabkan dalam audit unit.
+              </span>
+            </label>
           </div>
 
-          {/* ── Sticky Footer ── */}
-          <div className="shrink-0 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 px-6 py-4">
-            <div className="flex flex-col-reverse sm:flex-row gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={loading}
-                className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition disabled:opacity-40"
-              >
-                Kembali
-              </button>
+          {/* Footer */}
+          <div className="shrink-0 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900 px-5 py-3 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/70 transition disabled:opacity-40"
+            >
+              Tutup
+            </button>
 
-              <button
-                type="submit"
-                disabled={loading || !alasan.trim()}
-                className="flex-1 rounded-xl bg-red-600 hover:bg-red-700 px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span className="flex items-center justify-center gap-2">
-                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  {loading ? "Memproses..." : "Ya, Batalkan"}
-                </span>
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-600 bg-red-600 hover:bg-red-700 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-2xs transition disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isSubmitting ? "Memproses..." : "Konfirmasi Pembatalan"}
+            </button>
           </div>
         </form>
       </div>

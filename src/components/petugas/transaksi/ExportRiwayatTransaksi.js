@@ -1,39 +1,42 @@
 "use client";
 
 import { forwardRef, useImperativeHandle } from "react";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-import * as XLSX from "xlsx";
+
+const idrFormatter = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  minimumFractionDigits: 0,
+});
+
+const formatIDR = (val) => idrFormatter.format(val || 0);
+
+const formatDate = (date) => {
+  if (!date) return "-";
+  return new Date(date).toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
 
 const ExportRiwayatTransaksi = forwardRef(
-  ({ data, filters, unitName }, ref) => {
-    const formatIDR = (val) => {
-      return new Intl.NumberFormat("id-ID", {
-        style: "currency",
-        currency: "IDR",
-        minimumFractionDigits: 0,
-      }).format(val || 0);
-    };
-
-    const formatDate = (date) => {
-      return new Date(date).toLocaleDateString("id-ID", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
-    };
-
+  ({ data, filters = {}, unitName = "" }, ref) => {
     useImperativeHandle(ref, () => ({
-      // EXPORT EXCEL
-      generateExcel() {
-        const rows = data.map((t, idx) => {
+      // EXPORT EXCEL (Dynamic Import - dimuat hanya saat diklik)
+      async generateExcel() {
+        const XLSX = await import("xlsx");
+        const safeData = Array.isArray(data) ? data : [];
+
+        const rows = safeData.map((t, idx) => {
+          const subItems = Array.isArray(t.subItems) ? t.subItems : [];
           const detail =
             t.jenis === "SETOR"
-              ? (t.subItems || [])
+              ? subItems
                   .map((item) => item.nama_barang_snapshot)
                   .filter(Boolean)
-                  .join(", ")
+                  .join(", ") || "-"
               : "Penarikan Tunai";
+
           const catatan =
             t.jenis === "TARIK"
               ? t.catatan_tarik || "-"
@@ -41,8 +44,8 @@ const ExportRiwayatTransaksi = forwardRef(
 
           return [
             idx + 1,
-            t.group_id || t.id_setor || t.id_tarik,
-            t.jenis,
+            t.group_id || t.id_setor || t.id_tarik || "-",
+            t.jenis || "-",
             t.jenis === "SETOR" ? t.metode_bayar || "-" : "-",
             t.nasabah?.nama_lengkap || "-",
             detail,
@@ -91,26 +94,32 @@ const ExportRiwayatTransaksi = forwardRef(
         ];
 
         const wb = XLSX.utils.book_new();
-
         XLSX.utils.book_append_sheet(wb, ws, "Riwayat Transaksi");
-
         XLSX.writeFile(wb, `Riwayat_Transaksi_${Date.now()}.xlsx`);
       },
 
-      // EXPORT PDF
-      generatePDF() {
-        const doc = new jsPDF("l", "mm", "a4"); // Landscape biar muat banyak kolom
+      // EXPORT PDF (Dynamic Import - dimuat hanya saat diklik)
+      async generatePDF() {
+        const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+          import("jspdf"),
+          import("jspdf-autotable"),
+        ]);
+
+        const safeData = Array.isArray(data) ? data : [];
+        const doc = new jsPDF("l", "mm", "a4");
 
         doc.setFontSize(16);
         doc.text(`RIWAYAT TRANSAKSI ${unitName}`, 14, 15);
 
         doc.setFontSize(10);
         doc.text(
-          `Filter Periode: ${filters.startDate || "Semua"} s/d ${filters.endDate || "Semua"}`,
+          `Filter Periode: ${filters.startDate || "Semua"} s/d ${
+            filters.endDate || "Semua"
+          }`,
           14,
-          22,
+          22
         );
-        doc.text(`Tipe: ${filters.tipe}`, 14, 27);
+        doc.text(`Tipe: ${filters.tipe || "ALL"}`, 14, 27);
 
         autoTable(doc, {
           startY: 32,
@@ -126,37 +135,42 @@ const ExportRiwayatTransaksi = forwardRef(
               "Waktu",
             ],
           ],
-          body: data.map((t, idx) => [
-            idx + 1,
-            t.group_id || t.id_setor || t.id_tarik,
-            t.jenis,
-            t.nasabah?.nama_lengkap || "-",
+          body: safeData.map((t, idx) => {
+            const subItems = Array.isArray(t.subItems) ? t.subItems : [];
+            const totalBerat = subItems.reduce(
+              (a, b) => a + Number(b.berat || 0),
+              0
+            );
 
-            t.jenis === "SETOR"
-              ? (t.subItems || []).map((i) => i.nama_barang_snapshot).join(", ")
-              : "Penarikan Tunai",
-
-            t.jenis === "SETOR"
-              ? `${(t.subItems || [])
-                  .reduce((a, b) => a + Number(b.berat || 0), 0)
-                  .toLocaleString("id-ID")} kg`
-              : "-",
-
-            formatIDR(t.totalGroupRp),
-
-            formatDate(t.waktu),
-          ]),
+            return [
+              idx + 1,
+              t.group_id || t.id_setor || t.id_tarik || "-",
+              t.jenis || "-",
+              t.nasabah?.nama_lengkap || "-",
+              t.jenis === "SETOR"
+                ? subItems
+                    .map((i) => i.nama_barang_snapshot)
+                    .filter(Boolean)
+                    .join(", ") || "-"
+                : "Penarikan Tunai",
+              t.jenis === "SETOR"
+                ? `${totalBerat.toLocaleString("id-ID")} kg`
+                : "-",
+              formatIDR(t.totalGroupRp),
+              formatDate(t.waktu),
+            ];
+          }),
           theme: "grid",
           headStyles: { fillColor: [22, 163, 74] },
           styles: { fontSize: 8 },
         });
 
-        doc.save(`Riwayat_Transaksi.pdf`);
+        doc.save(`Riwayat_Transaksi_${Date.now()}.pdf`);
       },
     }));
 
     return null;
-  },
+  }
 );
 
 ExportRiwayatTransaksi.displayName = "ExportRiwayatTransaksi";

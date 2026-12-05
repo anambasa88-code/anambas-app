@@ -1,15 +1,23 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import DashboardLayout from "@/components/DashboardLayout";
 import ConfirmSetorModal from "@/components/petugas/setor/ConfirmSetorModal";
 import CategoryTabs from "@/components/petugas/setor/CategoryTabs";
 import BarangRow from "@/components/petugas/setor/BarangRow";
 import ItemDetailSheet from "@/components/petugas/setor/ItemDetailSheet";
 import Cart from "@/components/petugas/setor/Cart";
-import { ArrowLeft, Search, ShoppingCart, User, PackageX } from "lucide-react";
+import {
+  ArrowLeft,
+  Search,
+  ShoppingCart,
+  User,
+  PackageX,
+  WifiOff,
+  X,
+} from "lucide-react";
 import {
   queueTransaction,
   getMasterData,
@@ -20,13 +28,13 @@ import {
 export default function InputSetorPage() {
   const { id } = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
-  const [loading, setLoading] = useState(false);
-  const [loadingData, setLoadingData] = useState(true);
-  const [nasabah, setNasabah] = useState(null);
-  const [barangList, setBarangList] = useState([]);
+  const [isOffline, setIsOffline] = useState(false);
   const [activeCategory, setActiveCategory] = useState("SEMUA");
-  const [searchBarang, setSearchBarang] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+
   const [metodeBayar, setMetodeBayar] = useState("TABUNG");
   const [catatan, setCatatan] = useState("");
   const [cart, setCart] = useState([]);
@@ -37,57 +45,144 @@ export default function InputSetorPage() {
     harga_manual: "",
     tipe_setoran: "COMMUNITY",
   });
+
   const [showCart, setShowCart] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
+  // Deteksi status koneksi jaringan secara real-time
   useEffect(() => {
-    if (id) fetchInitialData();
-  }, [id]);
+    const updateOnlineStatus = () => {
+      setIsOffline(typeof window !== "undefined" && !navigator.onLine);
+    };
+    updateOnlineStatus();
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+    return () => {
+      window.removeEventListener("online", updateOnlineStatus);
+      window.removeEventListener("offline", updateOnlineStatus);
+    };
+  }, []);
 
-  // ── Data fetching ──────────────────────────────────────────────────────────
+  // Debounce input pencarian 400ms
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAppliedSearch(searchInput.trim().toLowerCase());
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
-  const fetchInitialData = async () => {
-    try {
-      setLoadingData(true);
+  // ── Data Fetching dengan TanStack Query + Fallback IndexedDB ──────────────
 
-      // JIKA OFFLINE: Ambil data dari IndexedDB
+  const { data: initialData, isLoading: loadingData } = useQuery({
+    queryKey: ["input-setor-init", id, isOffline],
+    enabled: Boolean(id),
+    staleTime: 1000 * 60 * 5,
+    queryFn: async ({ signal }) => {
+      // Mode Offline: Ambil dari IndexedDB
       if (typeof window !== "undefined" && !navigator.onLine) {
-        const cachedNasabahList = await getMasterData(STORE_NASABAH);
-        const cachedHargaList = await getMasterData(STORE_HARGA);
+        const [cachedNasabahList, cachedHargaList] = await Promise.all([
+          getMasterData(STORE_NASABAH),
+          getMasterData(STORE_HARGA),
+        ]);
 
-        // Cari nasabah yang spesifik sesuai ID di URL
-        const targetNasabah = cachedNasabahList.find(
-          (n) => n.id_user === parseInt(id),
+        const safeNasabahList = Array.isArray(cachedNasabahList)
+          ? cachedNasabahList
+          : [];
+        const targetNasabah = safeNasabahList.find(
+          (n) => Number(n.id_user) === Number(id)
         );
 
-        setNasabah(targetNasabah || { nama_lengkap: "Nasabah (Offline Mode)" });
-        setBarangList(cachedHargaList || []);
         toast.info("Menggunakan data cache offline");
-        return;
+        return {
+          nasabah: targetNasabah || { nama_lengkap: "Nasabah (Mode Offline)" },
+          barangList: Array.isArray(cachedHargaList) ? cachedHargaList : [],
+        };
       }
 
-      // JIKA ONLINE: Tetap fetch API normal seperti biasa
+      // Mode Online: Fetch API dengan AbortSignal
       const token = localStorage.getItem("bs_token");
-      const [resN, resB] = await Promise.all([
-        fetch(`/api/users/petugas/detail-nasabah/${id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-        fetch("/api/master-data/master-sampah", {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-      ]);
-      const nData = await resN.json();
-      const bData = await resB.json();
-      setNasabah(nData.nasabah);
-      setBarangList(bData.data?.data || bData.data || []);
-    } catch {
-      toast.error("Gagal sinkron data");
-    } finally {
-      setLoadingData(false);
-    }
-  };
+      const headers = { Authorization: `Bearer ${token}` };
 
-  // ── Cart logic ─────────────────────────────────────────────────────────────
+      const [resN, resB] = await Promise.all([
+        fetch(`/api/users/petugas/detail-nasabah/${id}`, { headers, signal }),
+        fetch("/api/master-data/master-sampah", { headers, signal }),
+      ]);
+
+      if (!resN.ok || !resB.ok) {
+        throw new Error("Gagal memuat data nasabah dan katalog sampah");
+      }
+
+      const [nData, bData] = await Promise.all([resN.json(), resB.json()]);
+      const rawBarang = bData?.data?.data ?? bData?.data ?? [];
+
+      return {
+        nasabah: nData?.nasabah || null,
+        barangList: Array.isArray(rawBarang) ? rawBarang : [],
+      };
+    },
+  });
+
+  const nasabah = initialData?.nasabah || null;
+  const barangList = Array.isArray(initialData?.barangList)
+    ? initialData.barangList
+    : [];
+
+  // ── Mutasi Submit Setoran (Online API & Offline Queue) ────────────────────
+
+  const setorMutation = useMutation({
+    mutationFn: async (payload) => {
+      // Simpan ke antrean offline jika jaringan terputus
+      if (typeof window !== "undefined" && !navigator.onLine) {
+        await queueTransaction({
+          type: "SETOR",
+          endpoint: "/api/transaksi/setor",
+          payload,
+          nasabah_name: nasabah?.nama_lengkap || `Nasabah #${id}`,
+          created_at: new Date().toISOString(),
+        });
+        return { offlineQueued: true };
+      }
+
+      const token = localStorage.getItem("bs_token");
+      const res = await fetch("/api/transaksi/setor", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Gagal memproses transaksi setoran");
+      }
+      return result;
+    },
+    onSuccess: (result) => {
+      setCart([]);
+      setCatatan("");
+      setShowConfirmModal(false);
+
+      if (result?.offlineQueued) {
+        toast.success(
+          "Koneksi terputus. Transaksi masuk antrean offline dan akan disinkronkan otomatis."
+        );
+      } else {
+        toast.success("Transaksi setoran berhasil disimpan!");
+        queryClient.invalidateQueries({ queryKey: ["nasabah-detail", id] });
+        queryClient.invalidateQueries({ queryKey: ["transaksi-setor"] });
+      }
+
+      router.push(`/dashboard/petugas/detail-nasabah/${id}`);
+    },
+    onError: (error) => {
+      setShowConfirmModal(false);
+      toast.error(error.message || "Terjadi kesalahan saat menyimpan setoran");
+    },
+  });
+
+  // ── Cart & Item Logic ──────────────────────────────────────────────────────
 
   const handleBarangClick = (barang) => {
     setSelectedBarang(barang);
@@ -102,34 +197,44 @@ export default function InputSetorPage() {
   const getHargaByTipe = (tipe) => {
     if (!selectedBarang) return 0;
     if (tipe === "SISTEM") return Number(selectedBarang.harga_aktif);
-    if (tipe === "LOKAL")
+    if (tipe === "LOKAL") {
       return selectedBarang.harga_lokal
         ? Number(selectedBarang.harga_lokal)
         : null;
+    }
     return Number(tempItem.harga_manual) || 0;
   };
 
   const addToCart = () => {
-    if (!selectedBarang) return toast.error("Pilih barang terlebih dahulu");
-    if (!tempItem.berat || parseFloat(tempItem.berat) <= 0)
-      return toast.error("Isi berat dengan benar");
+    if (!selectedBarang) {
+      toast.error("Pilih barang terlebih dahulu");
+      return;
+    }
+
+    const beratNum = parseFloat(tempItem.berat);
+    if (!tempItem.berat || isNaN(beratNum) || beratNum <= 0) {
+      toast.error("Isi berat barang dengan benar");
+      return;
+    }
 
     const hargaDeal =
       tempItem.tipe_harga === "CUSTOM"
         ? Number(tempItem.harga_manual)
         : Number(getHargaByTipe(tempItem.tipe_harga));
 
-    if (isNaN(hargaDeal) || hargaDeal === null)
-      return toast.error("Harga tidak valid atau belum ditetapkan!");
+    if (isNaN(hargaDeal) || hargaDeal === null || hargaDeal <= 0) {
+      toast.error("Harga tidak valid atau belum ditetapkan");
+      return;
+    }
 
     if (tempItem.tipe_harga === "CUSTOM") {
-      if (
-        hargaDeal < selectedBarang.batas_bawah ||
-        hargaDeal > selectedBarang.batas_atas
-      ) {
-        return toast.error(
-          `Harga Rp${hargaDeal.toLocaleString()} melampaui batas (Rp${selectedBarang.batas_bawah.toLocaleString()} - Rp${selectedBarang.batas_atas.toLocaleString()})`,
+      const batasBawah = Number(selectedBarang.batas_bawah || 0);
+      const batasAtas = Number(selectedBarang.batas_atas || 0);
+      if (hargaDeal < batasBawah || hargaDeal > batasAtas) {
+        toast.error(
+          `Harga Rp${hargaDeal.toLocaleString("id-ID")} di luar rentang (Rp${batasBawah.toLocaleString("id-ID")} - Rp${batasAtas.toLocaleString("id-ID")})`
         );
+        return;
       }
     }
 
@@ -138,89 +243,65 @@ export default function InputSetorPage() {
       {
         barang_id: selectedBarang.id_barang,
         nama_barang: selectedBarang.nama_barang,
-        berat: Number(tempItem.berat),
+        berat: beratNum,
         tipe_setoran: tempItem.tipe_setoran,
         tipe_harga: tempItem.tipe_harga,
         harga_manual: Number(tempItem.harga_manual) || 0,
         harga_deal: hargaDeal,
-        total_rp: hargaDeal * Number(tempItem.berat),
+        total_rp: hargaDeal * beratNum,
       },
     ]);
 
     setSelectedBarang(null);
     setTempItem((prev) => ({ ...prev, berat: "", harga_manual: "" }));
-    toast.success(`${selectedBarang.nama_barang} masuk keranjang!`);
+    toast.success(`${selectedBarang.nama_barang} ditambahkan ke keranjang`);
   };
 
-  const submitSemuaSetoran = async () => {
+  const submitSemuaSetoran = () => {
     if (cart.length === 0) {
-      toast.error("Keranjang setoran kosong!");
+      toast.error("Keranjang setoran masih kosong");
       return;
     }
 
-    setLoading(true);
-    try {
-      const token = localStorage.getItem("bs_token");
+    const tipeSetoranUtama = cart[0]?.tipe_setoran || "COMMUNITY";
+    const payload = {
+      nasabah_id: Number(id),
+      metode_bayar: metodeBayar,
+      catatan_petugas: catatan.trim(),
+      tipe_setoran: tipeSetoranUtama,
+      items: cart.map((item) => ({
+        barang_id: item.barang_id,
+        berat: Number(item.berat),
+        tipe_harga: item.tipe_harga,
+        harga_manual: Number(item.harga_manual) || 0,
+        tipe_setoran: item.tipe_setoran || tipeSetoranUtama,
+      })),
+    };
 
-      // Ambil tipe_setoran dari item pertama di keranjang sebagai acuan induk
-      const tipeSetoranUtama = cart[0]?.tipe_setoran || "COMMUNITY";
-
-      const payload = {
-        nasabah_id: Number(id),
-        metode_bayar: metodeBayar,
-        catatan_petugas: catatan.trim(),
-        tipe_setoran: cart[0]?.tipe_setoran || "COMMUNITY",
-
-        items: cart.map((item) => ({
-          barang_id: item.barang_id,
-          berat: Number(item.berat),
-          tipe_harga: item.tipe_harga,
-          harga_manual: Number(item.harga_manual) || 0,
-          tipe_setoran:
-            item.tipe_setoran || cart[0]?.tipe_setoran || "COMMUNITY",
-        })),
-      };
-
-      const res = await fetch("/api/transaksi/setor", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      const result = await res.json();
-
-      if (!res.ok) {
-        throw new Error(result.error || "Gagal memproses transaksi setoran");
-      }
-
-      toast.success("Transaksi setoran berhasil disimpan!");
-      setCart([]);
-      setCatatan("");
-      router.push(`/dashboard/petugas/detail-nasabah/${id}`);
-    } catch (error) {
-      toast.error(error.message || "Terjadi kesalahan");
-      console.error("FULL ERROR:", error);
-    } finally {
-      setLoading(false);
-      setShowConfirmModal(false);
-    }
+    setorMutation.mutate(payload);
   };
 
-  // ── Derived ────────────────────────────────────────────────────────────────
-
-  const removeFromCart = (idx) =>
+  const removeFromCart = (idx) => {
     setCart((prev) => prev.filter((_, i) => i !== idx));
+  };
 
-  const totalTransaksi = cart.reduce((sum, item) => sum + item.total_rp, 0);
-
-  const filteredBarang = barangList.filter(
-    (b) =>
-      (activeCategory === "SEMUA" || b.kategori_utama === activeCategory) &&
-      b.nama_barang.toLowerCase().includes(searchBarang.toLowerCase()),
+  const totalTransaksi = useMemo(
+    () => cart.reduce((sum, item) => sum + Number(item.total_rp || 0), 0),
+    [cart]
   );
+
+  const filteredBarang = useMemo(() => {
+    return barangList.filter((b) => {
+      const matchCategory =
+        activeCategory === "SEMUA" || b.kategori_utama === activeCategory;
+      const matchSearch =
+        !appliedSearch ||
+        String(b.nama_barang || "")
+          .toLowerCase()
+          .includes(appliedSearch);
+      return matchCategory && matchSearch;
+    });
+  }, [barangList, activeCategory, appliedSearch]);
 
   const sharedCartProps = {
     cart,
@@ -230,222 +311,250 @@ export default function InputSetorPage() {
     catatan,
     onCatatanChange: setCatatan,
     totalTransaksi,
-    loading,
+    loading: setorMutation.isPending,
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <DashboardLayout>
-      <div className="min-h-screen bg-slate-50 pb-24 lg:pb-6">
-        {/* ── Header ── */}
-        <div className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-100 shadow-sm">
-          <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => router.back()}
-                className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-500 hover:text-emerald-600"
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <div>
-                <h1 className="text-sm font-semibold text-slate-800">
-                  Input Setoran
-                </h1>
-                {loadingData ? (
-                  <div className="h-3 w-28 bg-slate-100 rounded-full animate-pulse mt-0.5" />
-                ) : (
-                  <div className="flex items-center gap-1">
-                    <User size={10} className="text-emerald-500" />
-                    <p className="text-[10px] font-medium text-emerald-600 truncate max-w-[180px]">
-                      {nasabah?.nama_lengkap}
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
+    <div className="p-5 md:p-6 w-full space-y-5 pb-24 lg:pb-6">
+      {/* Header Halaman */}
+      <div className="flex items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label="Kembali"
+            className="p-2 rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+          >
+            <ArrowLeft size={16} />
+          </button>
 
-            {/* Cart button — mobile only */}
-            <button
-              onClick={() => setShowCart(true)}
-              className="relative p-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 active:scale-95 transition-all lg:hidden shadow-md shadow-emerald-200"
-            >
-              <ShoppingCart size={18} />
-              {cart.length > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 bg-red-500 text-white text-[9px] font-semibold rounded-full flex items-center justify-center">
-                  {cart.length}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                Input Setoran Sampah
+              </h1>
+              {isOffline && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60 shrink-0">
+                  <WifiOff size={11} />
+                  Mode Offline
                 </span>
               )}
-            </button>
+            </div>
+
+            {loadingData ? (
+              <div className="h-3.5 w-40 bg-slate-200/70 dark:bg-slate-800 rounded-md animate-pulse mt-1" />
+            ) : (
+              <div className="flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                <User size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
+                  {nasabah?.nama_lengkap || "Nasabah tidak ditemukan"}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* ── Main ── */}
-        <div className="max-w-6xl mx-auto px-4 py-4">
-          <div className="lg:grid lg:grid-cols-12 lg:gap-5 lg:items-start">
-            {/* ── Katalog ── */}
-            <div className="lg:col-span-8 space-y-3">
-              {/* Search */}
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="text"
-                  placeholder="Cari nama barang..."
-                  className="w-full pl-11 pr-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm text-slate-700 placeholder:text-slate-400 outline-none focus:border-emerald-400 focus:ring-4 focus:ring-emerald-500/10 transition-all shadow-sm"
-                  value={searchBarang}
-                  onChange={(e) => setSearchBarang(e.target.value)}
-                />
-              </div>
+        {/* Tombol Keranjang Mobile */}
+        <button
+          type="button"
+          onClick={() => setShowCart(true)}
+          className="relative inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-600/20 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium transition-colors lg:hidden shrink-0"
+        >
+          <ShoppingCart size={15} />
+          <span>Keranjang</span>
+          {cart.length > 0 && (
+            <span className="min-w-5 h-5 px-1.5 bg-white text-emerald-700 text-[11px] font-semibold tabular-nums rounded-full flex items-center justify-center">
+              {cart.length}
+            </span>
+          )}
+        </button>
+      </div>
 
-              {/* Category Tabs */}
-              <CategoryTabs
-                activeCategory={activeCategory}
-                onCategoryChange={setActiveCategory}
-              />
+      {/* Konten Utama: Katalog + Panel Keranjang */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Kolom Kiri: Pencarian, Kategori & Daftar Sampah */}
+        <div className="lg:col-span-8 space-y-4">
+          {/* Search Bar */}
+          <div className="relative">
+            <Search
+              size={15}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none"
+            />
+            <input
+              type="text"
+              placeholder="Cari nama jenis sampah..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="w-full pl-10 pr-9 py-2.5 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:border-emerald-500 dark:focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all shadow-2xs"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput("");
+                  setAppliedSearch("");
+                }}
+                aria-label="Hapus pencarian"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
 
-              {/* List Container */}
-              <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-                {/* List Header */}
-                <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50 border-b border-slate-100">
-                  <span className="text-[10px] font-medium text-slate-600">
-                    Nama Barang
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-600">
-                    Harga / kg
-                  </span>
-                </div>
+          {/* Filter Kategori */}
+          <CategoryTabs
+            activeCategory={activeCategory}
+            onCategoryChange={setActiveCategory}
+          />
 
-                {/* List Body */}
-                <div className="divide-y divide-slate-50 overflow-y-auto max-h-[60vh]">
-                  {loadingData ? (
-                    [...Array(8)].map((_, i) => (
-                      <div
-                        key={i}
-                        className="flex items-center gap-3 px-4 py-3.5"
-                      >
-                        <div className="w-1.5 h-1.5 rounded-full bg-slate-100 animate-pulse flex-shrink-0" />
-                        <div className="flex-1 space-y-1.5">
-                          <div className="h-3 w-36 bg-slate-100 rounded-full animate-pulse" />
-                          <div className="h-2.5 w-14 bg-slate-100 rounded-full animate-pulse" />
-                        </div>
-                        <div className="h-3 w-16 bg-slate-100 rounded-full animate-pulse" />
-                      </div>
-                    ))
-                  ) : filteredBarang.length === 0 ? (
-                    <div className="py-16 flex flex-col items-center gap-2 text-center">
-                      <PackageX size={28} className="text-slate-300" />
-                      <p className="text-slate-500 font-medium text-sm">
-                        Barang tidak ditemukan
-                      </p>
-                      <p className="text-slate-400 text-xs">
-                        Coba kata kunci lain
-                      </p>
+          {/* Tabel/Daftar Master Barang */}
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+            {/* Header Kolom */}
+            <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Jenis Sampah
+              </span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Harga Satuan / kg
+              </span>
+            </div>
+
+            {/* Isi Daftar */}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 overflow-y-auto max-h-[60vh]">
+              {loadingData ? (
+                Array.from({ length: 8 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center justify-between gap-4 px-4 py-3.5"
+                  >
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3.5 w-44 bg-slate-200/70 dark:bg-slate-800 rounded-md animate-pulse" />
+                      <div className="h-2.5 w-20 bg-slate-100 dark:bg-slate-800/60 rounded-md animate-pulse" />
                     </div>
-                  ) : (
-                    filteredBarang.map((b) => (
-                      <BarangRow
-                        key={b.id_barang}
-                        barang={b}
-                        isSelected={selectedBarang?.id_barang === b.id_barang}
-                        onClick={handleBarangClick}
-                      />
-                    ))
-                  )}
-                </div>
-
-                {/* List Footer */}
-                {!loadingData && filteredBarang.length > 0 && (
-                  <div className="px-4 py-2 border-t border-slate-100 bg-slate-50">
-                    <p className="text-[10px] text-slate-500 font-medium">
-                      {filteredBarang.length} barang tersedia
-                    </p>
+                    <div className="h-4 w-20 bg-slate-200/70 dark:bg-slate-800 rounded-md animate-pulse" />
                   </div>
+                ))
+              ) : filteredBarang.length === 0 ? (
+                <div className="py-16 px-4 flex flex-col items-center justify-center text-center">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500 mb-3">
+                    <PackageX size={20} />
+                  </div>
+                  <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-200">
+                    Jenis sampah tidak ditemukan
+                  </p>
+                  <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-1 max-w-xs">
+                    Coba ubah kata kunci pencarian atau pilih tab kategori lain.
+                  </p>
+                </div>
+              ) : (
+                filteredBarang.map((b) => (
+                  <BarangRow
+                    key={b.id_barang}
+                    barang={b}
+                    isSelected={selectedBarang?.id_barang === b.id_barang}
+                    onClick={handleBarangClick}
+                  />
+                ))
+              )}
+            </div>
+
+            {/* Footer Informasi Jumlah Item */}
+            {!loadingData && filteredBarang.length > 0 && (
+              <div className="px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                  Menampilkan {filteredBarang.length} jenis sampah
+                </p>
+                {appliedSearch && (
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    Filter aktif: &ldquo;{appliedSearch}&rdquo;
+                  </span>
                 )}
               </div>
-            </div>
-
-            {/* ── Desktop Cart Panel ── */}
-            <div className="hidden lg:block lg:col-span-4 sticky top-20">
-              <Cart
-                mode="panel"
-                {...sharedCartProps}
-                onCheckout={() => setShowConfirmModal(true)}
-              />
-            </div>
+            )}
           </div>
         </div>
 
-        {/* ── Mobile Sticky Bottom Bar ── */}
-        <div
-          className={`fixed bottom-0 left-0 right-0 z-30 lg:hidden px-4 py-3 bg-white border-t border-slate-100 shadow-2xl transition-transform duration-300 ${
-            cart.length > 0 ? "translate-y-0" : "translate-y-full"
-          }`}
-        >
-          <button
-            onClick={() => setShowCart(true)}
-            className="w-full py-3.5 bg-emerald-600 text-white rounded-2xl font-semibold flex items-center justify-between px-5 shadow-lg shadow-emerald-600/20 active:scale-[0.98] transition-all"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="bg-white text-emerald-600 text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center shadow-sm">
-                {cart.length}
-              </span>
-              <span className="text-sm">Lihat Keranjang</span>
-            </div>
-            <span className="text-sm font-semibold">
-              {new Intl.NumberFormat("id-ID", {
-                style: "currency",
-                currency: "IDR",
-                minimumFractionDigits: 0,
-              }).format(totalTransaksi)}
-            </span>
-          </button>
-        </div>
-
-        {/* ── Item Detail Sheet ── */}
-        {selectedBarang && (
-          <ItemDetailSheet
-            barang={selectedBarang}
-            tempItem={tempItem}
-            onTempItemChange={(changes) =>
-              setTempItem((prev) => ({ ...prev, ...changes }))
-            }
-            onAddToCart={addToCart}
-            onClose={() => setSelectedBarang(null)}
-          />
-        )}
-
-        {/* ── Mobile Cart ── */}
-        <div className="lg:hidden">
+        {/* Kolom Kanan: Panel Keranjang Desktop */}
+        <div className="hidden lg:block lg:col-span-4 sticky top-5">
           <Cart
-            mode="drawer"
-            isOpen={showCart}
-            onClose={() => setShowCart(false)}
+            mode="panel"
             {...sharedCartProps}
-            onCheckout={() => {
-              setShowCart(false);
-              setShowConfirmModal(true);
-            }}
+            onCheckout={() => setShowConfirmModal(true)}
           />
         </div>
+      </div>
 
-        {/* ── Confirm Modal ── */}
-        <ConfirmSetorModal
-          isOpen={showConfirmModal}
-          onClose={() => setShowConfirmModal(false)}
-          onConfirm={submitSemuaSetoran}
-          data={{
-            nasabah_name: nasabah?.nama_lengkap,
-            total_rp: totalTransaksi,
-            items: cart,
-            metode_bayar: metodeBayar,
-            catatan_petugas: catatan,
+      {/* Sticky Bottom Bar Khusus Mobile */}
+      <div
+        className={`fixed bottom-0 left-0 right-0 z-30 lg:hidden px-4 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 transition-transform duration-300 ${
+          cart.length > 0 ? "translate-y-0" : "translate-y-full"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setShowCart(true)}
+          className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold flex items-center justify-between shadow-sm active:scale-[0.99] transition-all"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="bg-white text-emerald-700 text-[11px] font-bold tabular-nums w-6 h-6 rounded-full flex items-center justify-center">
+              {cart.length}
+            </span>
+            <span className="text-[13px]">Lihat Keranjang Setoran</span>
+          </div>
+          <span className="text-[13px] font-bold tabular-nums">
+            {new Intl.NumberFormat("id-ID", {
+              style: "currency",
+              currency: "IDR",
+              minimumFractionDigits: 0,
+            }).format(totalTransaksi)}
+          </span>
+        </button>
+      </div>
+
+      {/* Sheet Detail & Input Berat Barang */}
+      {selectedBarang && (
+        <ItemDetailSheet
+          barang={selectedBarang}
+          tempItem={tempItem}
+          onTempItemChange={(changes) =>
+            setTempItem((prev) => ({ ...prev, ...changes }))
+          }
+          onAddToCart={addToCart}
+          onClose={() => setSelectedBarang(null)}
+        />
+      )}
+
+      {/* Drawer Keranjang Mobile */}
+      <div className="lg:hidden">
+        <Cart
+          mode="drawer"
+          isOpen={showCart}
+          onClose={() => setShowCart(false)}
+          {...sharedCartProps}
+          onCheckout={() => {
+            setShowCart(false);
+            setShowConfirmModal(true);
           }}
-          loading={loading}
         />
       </div>
-    </DashboardLayout>
+
+      {/* Modal Konfirmasi Akhir */}
+      <ConfirmSetorModal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        onConfirm={submitSemuaSetoran}
+        data={{
+          nasabah_name: nasabah?.nama_lengkap,
+          total_rp: totalTransaksi,
+          items: cart,
+          metode_bayar: metodeBayar,
+          catatan_petugas: catatan,
+        }}
+        loading={setorMutation.isPending}
+      />
+    </div>
   );
 }

@@ -1,92 +1,177 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { toast } from "sonner";
-import DashboardLayout from "@/components/DashboardLayout";
+import { useState, useRef, useMemo } from "react";
 import {
-  RefreshCw,
-  Filter,
-  Package,
-  FileSpreadsheet,
-  FileText,
-} from "lucide-react";
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
+import { toast } from "sonner";
+import { RefreshCw, Package } from "lucide-react";
 
-// Import komponen yang sudah dipecah
+import ExportButtons from "@/components/ExportButtons";
 import ExportRiwayatTransaksi from "@/components/petugas/transaksi/ExportRiwayatTransaksi";
 import DetailTransaksiModal from "@/components/petugas/transaksi/DetailTransaksiModal";
 import TransaksiFilterPanel from "@/components/petugas/transaksi/TransaksiFilterPanel";
 import TransaksiTable from "@/components/petugas/transaksi/TransaksiTable";
 import CancelTransaksiModal from "@/components/petugas/transaksi/CancelTransaksiModal";
 
+const DEFAULT_FILTERS = {
+  search: "",
+  tipe: "ALL",
+  startDate: "",
+  endDate: "",
+  nasabahId: "",
+};
+
+const LIMIT = 20;
+
+const formatRupiah = (amount) =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+  }).format(Number(amount) || 0);
+
+const formatDate = (date) => {
+  if (!date) return "-";
+  return new Date(date).toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
 export default function TransaksiPage() {
-  const [transaksi, setTransaksi] = useState([]);
-  const exportRef = useRef();
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const exportRef = useRef(null);
+
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ total: 0, limit: 20 });
+  const [draftFilters, setDraftFilters] = useState(DEFAULT_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(DEFAULT_FILTERS);
+
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [unitName, setUnitName] = useState("BANK SAMPAH");
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [transactionToCancel, setTransactionToCancel] = useState(null);
-  const [filters, setFilters] = useState({
-    tipe: "ALL",
-    startDate: "",
-    endDate: "",
-    nasabahId: "",
-  });
-  const [showFilter, setShowFilter] = useState(false);
 
-  useEffect(() => {
-    fetchTransaksi();
-  }, [page, filters]);
-
-  const fetchTransaksi = async () => {
-    setLoading(true);
+  const unitName = useMemo(() => {
+    if (typeof window === "undefined") return "BANK SAMPAH";
     try {
-      const token = localStorage.getItem("bs_token");
-      const params = new URLSearchParams({
-        page: page.toString(),
-        limit: "20",
-        tipe: filters.tipe,
-        ...(filters.startDate && { startDate: filters.startDate }),
-        ...(filters.endDate && { endDate: filters.endDate }),
-        ...(filters.nasabahId && { nasabahId: filters.nasabahId }),
-      });
-
-      const res = await fetch(`/api/transaksi/daftar?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (!res.ok) throw new Error("Gagal memuat data");
-      const data = await res.json();
-      setTransaksi(data.data || []);
-      setPagination({ total: data.total || 0, limit: data.limit || 20 });
-    } catch (error) {
-      toast.error(error.message);
-    } finally {
-      setLoading(false);
+      const rawUser = localStorage.getItem("bs_user");
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        return (
+          parsed?.unitName ||
+          parsed?.nama_unit ||
+          parsed?.bank_sampah?.nama_unit ||
+          "BANK SAMPAH"
+        );
+      }
+    } catch {
+      // Abaikan jika JSON profil tidak tersedia
     }
+    return "BANK SAMPAH";
+  }, []);
+
+  // ── Query Daftar Transaksi ─────────────────────────────────────────────────
+
+  const {
+    data: transaksiResponse,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useQuery({
+    queryKey: ["petugas-transaksi-daftar", page, appliedFilters],
+    placeholderData: keepPreviousData,
+    staleTime: 1000 * 60 * 2,
+    queryFn: async ({ signal }) => {
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
+
+      const trimmedSearch = (appliedFilters.search || "").trim();
+
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(LIMIT),
+        tipe: appliedFilters.tipe || "ALL",
+        ...(trimmedSearch && { search: trimmedSearch }),
+        ...(appliedFilters.startDate && {
+          startDate: appliedFilters.startDate,
+        }),
+        ...(appliedFilters.endDate && { endDate: appliedFilters.endDate }),
+        ...(appliedFilters.nasabahId && {
+          nasabahId: appliedFilters.nasabahId,
+        }),
+      });
+
+      const res = await fetch(`/api/transaksi/daftar?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      });
+
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("Respons server tidak valid saat memuat transaksi.");
+      }
+
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error || "Gagal memuat riwayat transaksi");
+      }
+
+      const rawItems = Array.isArray(json)
+        ? json
+        : Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.data?.data)
+            ? json.data.data
+            : Array.isArray(json?.data?.items)
+              ? json.data.items
+              : [];
+
+      const rawPagination = json?.pagination || json?.data?.pagination || {};
+      const total =
+        Number(
+          rawPagination?.total ??
+            rawPagination?.totalData ??
+            json?.total ??
+            rawItems.length
+        ) || 0;
+      const limit =
+        Number(rawPagination?.limit ?? json?.limit ?? LIMIT) || LIMIT;
+
+      return {
+        items: rawItems,
+        pagination: { total, limit },
+      };
+    },
+  });
+
+  const safeItems = Array.isArray(transaksiResponse?.items)
+    ? transaksiResponse.items
+    : [];
+  const pagination = transaksiResponse?.pagination || {
+    total: 0,
+    limit: LIMIT,
   };
 
-  const handleCancelTransaksi = (item) => {
-    setTransactionToCancel(item);
-    setIsCancelModalOpen(true);
-  };
+  // ── Mutasi Pembatalan Transaksi ────────────────────────────────────────────
 
-  const handleConfirmCancel = async (item, alasan) => {
-    setLoading(true);
-    try {
+  const cancelMutation = useMutation({
+    mutationFn: async ({ item, alasan }) => {
       const token = localStorage.getItem("bs_token");
-      const endpoint =
-        item.jenis === "SETOR"
-          ? "/api/transaksi/cancel-setor"
-          : "/api/transaksi/cancel-tarik";
+      const isSetor = item?.jenis === "SETOR";
+      const endpoint = isSetor
+        ? "/api/transaksi/cancel-setor"
+        : "/api/transaksi/cancel-tarik";
 
-      const payload =
-        item.jenis === "SETOR"
-          ? { id_setor: item.group_id || item.id_setor, alasan_batal: alasan } // Pastikan mengirim key 'id_setor' ke backend
-          : { id_tarik: item.id_tarik, alasan_batal: alasan };
+      const payload = isSetor
+        ? { id_setor: item.group_id || item.id_setor, alasan_batal: alasan }
+        : { id_tarik: item.id_tarik, alasan_batal: alasan };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -98,155 +183,182 @@ export default function TransaksiPage() {
       });
 
       const result = await res.json();
-      if (!res.ok)
+      if (!res.ok) {
         throw new Error(result.error || "Gagal membatalkan transaksi");
-
-      toast.success("Transaksi berhasil dibatalkan!");
-      setIsCancelModalOpen(false); // Tutup modal jika sukses
-      setTransactionToCancel(null);
-      fetchTransaksi(); // Refresh isi tabel
-    }  catch (error) {
-      // Menyaring error Prisma agar lebih mudah dipahami oleh petugas
-      if (error.message.includes("prisma") || error.message.includes("invocation")) {
-        toast.error("Gagal memproses ke database. Format ID Transaksi tidak sesuai.");
-      } else {
-        toast.error(error.message || "Terjadi kesalahan pada server.");
       }
-    } finally {
-      setLoading(false);
-    }
+      return result;
+    },
+    onSuccess: () => {
+      toast.success("Transaksi berhasil dibatalkan");
+      setIsCancelModalOpen(false);
+      setTransactionToCancel(null);
+      queryClient.invalidateQueries({
+        queryKey: ["petugas-transaksi-daftar"],
+      });
+    },
+    onError: (error) => {
+      const msg = error?.message || "Terjadi kesalahan pada server.";
+      if (msg.includes("prisma") || msg.includes("invocation")) {
+        toast.error(
+          "Gagal memproses ke database. Format ID Transaksi tidak sesuai."
+        );
+      } else {
+        toast.error(msg);
+      }
+    },
+  });
+
+  // ── Handlers & Derived Data ────────────────────────────────────────────────
+
+  const handleCancelTransaksi = (item) => {
+    setTransactionToCancel(item);
+    setIsCancelModalOpen(true);
   };
 
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
+  const handleConfirmCancel = (item, alasan) => {
+    if (cancelMutation.isPending) return;
+    cancelMutation.mutate({ item, alasan });
+  };
+
+  const handleDraftChange = (key, value) => {
+    setDraftFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleApplyFilters = () => {
     setPage(1);
-  };
-
-  const resetFilters = () => {
-    setFilters({ tipe: "ALL", startDate: "", endDate: "" });
-    setPage(1);
-  };
-
-  const formatRupiah = (amount) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      minimumFractionDigits: 0,
-    }).format(amount || 0);
-  };
-
-  const formatDate = (date) => {
-    return new Date(date).toLocaleDateString("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
+    setAppliedFilters({
+      ...draftFilters,
+      search: (draftFilters.search || "").trim(),
     });
   };
 
-  const finalDisplayData = transaksi.map((item) => ({
-    ...item,
-    subItems: item.jenis === "SETOR" ? item.detail_items || [] : [],
-    totalGroupRp:
-      item.jenis === "SETOR"
-        ? Number(item.total_rp)
-        : Number(item.jumlah_tarik),
-  }));
+  const handleResetFilters = () => {
+    setPage(1);
+    setDraftFilters(DEFAULT_FILTERS);
+    setAppliedFilters(DEFAULT_FILTERS);
+  };
+
+  const handleManualRefresh = async () => {
+    const res = await refetch();
+    if (res.isError) {
+      toast.error(res.error?.message || "Gagal menyegarkan riwayat transaksi");
+    } else {
+      toast.success("Riwayat transaksi diperbarui");
+    }
+  };
+
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (appliedFilters.search) count += 1;
+    if (appliedFilters.tipe && appliedFilters.tipe !== "ALL") count += 1;
+    if (appliedFilters.startDate) count += 1;
+    if (appliedFilters.endDate) count += 1;
+    if (appliedFilters.nasabahId) count += 1;
+    return count;
+  }, [appliedFilters]);
+
+  const finalDisplayData = useMemo(
+    () =>
+      safeItems.map((item) => ({
+        ...item,
+        subItems:
+          item?.jenis === "SETOR" && Array.isArray(item?.detail_items)
+            ? item.detail_items
+            : [],
+        totalGroupRp:
+          item?.jenis === "SETOR"
+            ? Number(item?.total_rp || 0)
+            : Number(item?.jumlah_tarik || 0),
+      })),
+    [safeItems]
+  );
+
+  // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <DashboardLayout
-      onProfileLoaded={(profile) => {
-        setUnitName(profile.unitName);
-      }}
-    >
+    <div className="p-5 md:p-6 w-full space-y-4">
+      {/* Komponen Export Tersembunyi */}
       <ExportRiwayatTransaksi
         ref={exportRef}
         data={finalDisplayData}
-        filters={filters}
+        filters={appliedFilters}
         unitName={unitName}
       />
 
-      <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
-        {/* Header Section */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-gray-800 dark:text-white flex items-center gap-3">
-              <Package className="w-8 h-8 text-green-600 dark:text-green-400" />
-              Riwayat Transaksi
-            </h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              Semua transaksi di unit Anda
-            </p>
+      {/* Header Halaman */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 md:p-5 shadow-2xs">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+            <Package className="w-4 h-4" />
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowFilter(!showFilter)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg transition-all ${
-                showFilter
-                  ? "bg-green-600 text-white"
-                  : "bg-green-50 text-green-600 border border-green-200"
-              }`}
-            >
-              <Filter className="w-4 h-4" />
-              <span className="font-medium">Filter</span>
-            </button>
-            <button
-              onClick={() => exportRef.current.generateExcel()}
-              className="flex items-center gap-2 px-3 py-2 bg-emerald-100 text-emerald-700 rounded-lg text-sm font-bold border border-emerald-200"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span className="hidden md:inline">Excel</span>
-            </button>
-            <button
-              onClick={() => exportRef.current.generatePDF()}
-              className="flex items-center gap-2 px-3 py-2 bg-red-100 text-red-700 rounded-lg text-sm font-bold border border-red-200"
-            >
-              <FileText className="w-4 h-4" />
-              <span className="hidden md:inline">PDF</span>
-            </button>
-            <button
-              onClick={() => fetchTransaksi()}
-              disabled={loading}
-              className="p-2.5 bg-green-50 text-green-600 rounded-lg disabled:opacity-50 border border-green-200"
-            >
-              <RefreshCw
-                className={`w-5 h-5 ${loading ? "animate-spin" : ""}`}
-              />
-            </button>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+                Riwayat Transaksi
+              </h1>
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium tabular-nums bg-slate-100/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700">
+                {pagination.total.toLocaleString("id-ID")} transaksi
+              </span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium tabular-nums bg-sky-50/80 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border border-sky-200/80 dark:border-sky-800/60">
+                  {activeFilterCount} filter aktif
+                </span>
+              )}
+            </div>
+            <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Pantau seluruh catatan transaksi setor dan tarik saldo di unit Anda.
+            </p>
           </div>
         </div>
 
-        {/* Filter Panel */}
-        {showFilter && (
-          <TransaksiFilterPanel
-            filters={filters}
-            onFilterChange={handleFilterChange}
-            onReset={resetFilters}
-            onClose={() => setShowFilter(false)}
-          />
-        )}
+        {/* Toolbar Aksi menggunakan Shared ExportButtons */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <ExportButtons exportRef={exportRef} />
 
-        {/* Table Section */}
-        {/* Table Section */}
-        <TransaksiTable
-          data={finalDisplayData}
-          loading={loading}
-          page={page}
-          pagination={pagination}
-          onPageChange={setPage}
-          onOpenModal={(t) => {
-            setSelectedGroup(t);
-            setIsModalOpen(true);
-          }}
-          onCancelTransaksi={handleCancelTransaksi} // <-- Pastikan baris ini ada
-          formatRupiah={formatRupiah}
-          formatDate={formatDate}
-        />
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-50 transition-colors shadow-2xs"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 ${
+                isFetching ? "animate-spin text-emerald-600" : ""
+              }`}
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
-      {/* Modal Detail */}
+      {/* Toolbar Filter Satu Baris */}
+      <TransaksiFilterPanel
+        draftFilters={draftFilters}
+        appliedFilters={appliedFilters}
+        onDraftChange={handleDraftChange}
+        onApply={handleApplyFilters}
+        onReset={handleResetFilters}
+        isFetching={isFetching}
+      />
+
+      {/* Tabel Transaksi */}
+      <TransaksiTable
+        data={finalDisplayData}
+        loading={isLoading}
+        isFetching={isFetching}
+        page={page}
+        pagination={pagination}
+        onPageChange={setPage}
+        onOpenModal={(t) => {
+          setSelectedGroup(t);
+          setIsModalOpen(true);
+        }}
+        onCancelTransaksi={handleCancelTransaksi}
+        formatRupiah={formatRupiah}
+        formatDate={formatDate}
+      />
+
+      {/* Modal Detail Transaksi */}
       <DetailTransaksiModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -254,16 +366,18 @@ export default function TransaksiPage() {
         formatRupiah={formatRupiah}
       />
 
-      {/* Modal Cancel Transaksi */}
+      {/* Modal Pembatalan Transaksi */}
       <CancelTransaksiModal
         isOpen={isCancelModalOpen}
         onClose={() => {
+          if (cancelMutation.isPending) return;
           setIsCancelModalOpen(false);
           setTransactionToCancel(null);
         }}
         onConfirm={handleConfirmCancel}
         transaction={transactionToCancel}
+        loading={cancelMutation.isPending}
       />
-    </DashboardLayout>
+    </div>
   );
 }
