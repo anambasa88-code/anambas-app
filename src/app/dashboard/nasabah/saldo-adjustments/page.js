@@ -1,160 +1,212 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Scale, ArrowUpRight, ArrowDownLeft, Calendar, User, Info, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import DashboardLayout from "@/components/DashboardLayout";
+import { RefreshCw, ArrowUpRight, ArrowDownLeft, FileText } from "lucide-react";
+
+import AdjustmentTableSection from "@/components/nasabah/adjustments/AdjustmentTableSection";
+import AdjustmentDetailModal from "@/components/nasabah/adjustments/AdjustmentDetailModal";
+
+const formatRupiah = (value) => {
+  const safeNum = Number(value) || 0;
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(safeNum);
+};
+
+const formatTanggal = (dateString) => {
+  if (!dateString) return "-";
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+};
+
+async function fetchMyAdjustments({ signal }) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+
+  if (!token) {
+    toast.error("Sesi berakhir, silakan login ulang");
+    if (typeof window !== "undefined") {
+      window.location.href = "/login";
+    }
+    throw new Error("Token tidak ditemukan");
+  }
+
+  const res = await fetch("/api/users/nasabah/adjustments", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
+
+  if (!res.ok) {
+    if (res.status === 401) {
+      toast.error("Sesi berakhir, silakan login ulang");
+      if (typeof window !== "undefined") {
+        localStorage.clear();
+        window.location.href = "/login";
+      }
+      throw new Error("Sesi berakhir");
+    }
+    const result = await res.json().catch(() => ({}));
+    throw new Error(result?.error || result?.message || "Gagal mengambil data");
+  }
+
+  return res.json();
+}
 
 export default function KoreksiSaldoNasabahPage() {
-    const [adjustments, setAdjustments] = useState([]);
-    const [loading, setLoading] = useState(true);
+  const [selectedAdjustment, setSelectedAdjustment] = useState(null);
 
-    const fetchMyAdjustments = async () => {
-        try {
-            setLoading(true);
-            const token = localStorage.getItem("bs_token");
-            if (!token) {
-                toast.error("Sesi berakhir, silakan login ulang");
-                return;
-            }
+  const {
+    data: result,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["nasabah-adjustments"],
+    queryFn: fetchMyAdjustments,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
 
-            const res = await fetch("/api/users/nasabah/adjustments", {
-                headers: { Authorization: `Bearer ${token}` },
-            });
-            const result = await res.json();
+  const adjustments = Array.isArray(result?.data) ? result.data : [];
 
-            if (!res.ok) throw new Error(result.error || "Gagal mengambil data");
-            setAdjustments(result.data || []);
-        } catch (error) {
-            toast.error(error.message);
-        } finally {
-            setLoading(false);
-        }
-    };
+  const totalPenambahan = adjustments
+    .filter((item) => item.jenis_aksi === "TAMBAH")
+    .reduce((acc, item) => acc + (Number(item.nominal) || 0), 0);
 
-    useEffect(() => {
-        fetchMyAdjustments();
-    }, []);
+  const totalPengurangan = adjustments
+    .filter((item) => item.jenis_aksi !== "TAMBAH")
+    .reduce((acc, item) => acc + (Number(item.nominal) || 0), 0);
 
-    const formatRupiah = (value) => {
-        return new Intl.NumberFormat("id-ID", {
-            style: "currency",
-            currency: "IDR",
-            minimumFractionDigits: 0,
-        }).format(Number(value));
-    };
+  return (
+    <div className="p-5 md:p-6 w-full space-y-5">
+      {/* Header Halaman */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+            Log Koreksi & Penyesuaian Saldo
+          </h1>
+          <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Riwayat penyesuaian nominal saldo manual oleh petugas unit bank sampah. Klik baris untuk detail.
+          </p>
+        </div>
 
-    const formatTanggal = (dateString) => {
-        return new Date(dateString).toLocaleDateString("id-ID", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-        });
-    };
+        <button
+          type="button"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors disabled:opacity-50 w-fit"
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+          />
+          <span>{isFetching ? "Memuat..." : "Refresh"}</span>
+        </button>
+      </div>
 
-    return (
-        <DashboardLayout>
-            <div className="p-4 md:p-6 max-w-5xl mx-auto space-y-6">
-
-                {/* Banner Informative Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 rounded-2xl shadow-sm">
-                    <div className="flex items-start gap-4">
-                        <div className="p-3 bg-amber-50 dark:bg-amber-900/20 text-amber-600 rounded-2xl flex-shrink-0">
-                            <Scale className="w-6 h-6" />
-                        </div>
-                        <div>
-                            <h1 className="text-xl md:text-2xl font-bold text-gray-800 dark:text-white">
-                                Log Koreksi & Penyesuaian Saldo
-                            </h1>
-                            <p className="text-xs md:text-sm text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
-                                Halaman transparansi finansial. Di bawah ini adalah daftar riwayat koreksi atau penyesuaian nominal saldo dompet Anda yang dilakukan manual oleh pihak manajemen petugas unit bank sampah.
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={fetchMyAdjustments}
-                        disabled={loading}
-                        className="flex items-center gap-2 px-4 py-2 border border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-800 hover:bg-gray-100 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-200 transition-all disabled:opacity-50 h-fit"
-                    >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-                        Refresh
-                    </button>
-                </div>
-
-                {/* List Card Konten Log */}
-                <div className="space-y-3">
-                    {loading ? (
-                        [...Array(2)].map((_, i) => (
-                            <div key={i} className="animate-pulse bg-white dark:bg-slate-900 p-5 rounded-2xl h-24 border border-gray-100" />
-                        ))
-                    ) : adjustments.length === 0 ? (
-                        <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 text-center py-16 px-4 rounded-2xl text-gray-400">
-                            <Scale className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                            <p className="text-sm font-medium">Saldo Anda sepenuhnya normal.</p>
-                            <p className="text-xs text-gray-400 mt-0.5">Belum ada catatan penyesuaian saldo manual dari petugas.</p>
-                        </div>
-                    ) : (
-                        adjustments.map((item) => {
-                            const isTambah = item.jenis_aksi === "TAMBAH";
-                            return (
-                                <div
-                                    key={item.id_adjustment}
-                                    className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-5 rounded-2xl shadow-sm hover:border-gray-300 dark:hover:border-slate-700 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
-                                >
-                                    <div className="space-y-2">
-                                        <div className="flex items-center gap-2.5 flex-wrap">
-                                            <span
-                                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isTambah
-                                                        ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600"
-                                                        : "bg-rose-50 dark:bg-rose-900/20 text-rose-600"
-                                                    }`}
-                                            >
-                                                {isTambah ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownLeft className="w-3 h-3" />}
-                                                SALDO DI{item.jenis_aksi}
-                                            </span>
-                                            <span className="text-[11px] font-mono font-semibold text-gray-400">
-                                                #ADJ-{item.id_adjustment}
-                                            </span>
-                                        </div>
-
-                                        <div className="flex flex-col gap-1 text-xs text-gray-600 dark:text-gray-400">
-                                            <div className="flex items-center gap-1.5 font-medium text-gray-800 dark:text-white">
-                                                <Info className="w-3.5 h-3.5 text-gray-400" />
-                                                Alasan: <span className="italic font-normal">"{item.alasan_edit}"</span>
-                                            </div>
-                                            <div className="flex items-center gap-4 text-[11px] text-gray-400 mt-1">
-                                                <span className="flex items-center gap-1">
-                                                    <Calendar className="w-3 h-3" /> {formatTanggal(item.waktu)}
-                                                </span>
-                                                <span className="flex items-center gap-1">
-                                                    <User className="w-3 h-3" /> Oleh: {item.petugas?.nama_lengkap}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Sisi Kanan: Nominal Finansial */}
-                                    <div className="text-left md:text-right border-t md:border-t-0 pt-3 md:pt-0 border-gray-100 dark:border-slate-800 flex flex-row md:flex-col justify-between items-center md:items-end gap-2">
-                                        <div>
-                                            <p className={`text-base font-extrabold ${isTambah ? "text-emerald-600" : "text-rose-600"}`}>
-                                                {isTambah ? "+" : "-"} {formatRupiah(item.nominal)}
-                                            </p>
-                                        </div>
-                                        <div className="text-[11px] text-gray-500 font-medium">
-                                            <div className="text-gray-400 line-through">Lama: {formatRupiah(item.saldo_lama)}</div>
-                                            <div className="text-gray-700 dark:text-gray-300 font-bold">Baru: {formatRupiah(item.saldo_baru)}</div>
-                                        </div>
-                                    </div>
-
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-
+      {/* Ringkasan Ringkas 3 Kartu */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-pulse">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-[74px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900"
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Total Catatan Log
+              </p>
+              <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
+                {adjustments.length.toLocaleString("id-ID")}x koreksi
+              </p>
             </div>
-        </DashboardLayout>
-    );
-}
+            <span className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center text-slate-600 dark:text-slate-400 shrink-0">
+              <FileText className="w-4 h-4" />
+            </span>
+          </div>
+
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Total Penambahan
+              </p>
+              <p className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums tracking-tight">
+                +{formatRupiah(totalPenambahan)}
+              </p>
+            </div>
+            <span className="w-8 h-8 rounded-lg border border-emerald-200/80 dark:border-emerald-800/70 bg-emerald-50/80 dark:bg-emerald-950/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
+              <ArrowUpRight className="w-4 h-4" />
+            </span>
+          </div>
+
+          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Total Pengurangan
+              </p>
+              <p className="mt-1 text-lg font-bold text-rose-600 dark:text-rose-400 tabular-nums tracking-tight">
+                -{formatRupiah(totalPengurangan)}
+              </p>
+            </div>
+            <span className="w-8 h-8 rounded-lg border border-rose-200/80 dark:border-rose-800/70 bg-rose-50/80 dark:bg-rose-950/40 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+              <ArrowDownLeft className="w-4 h-4" />
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Error Banner */}
+      {isError && (
+        <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-4">
+          <p className="text-[12px] text-rose-700 dark:text-rose-300">
+            {error?.message || "Gagal memuat log koreksi saldo."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-3 py-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {/* Tabel Log Koreksi */}
+      <AdjustmentTableSection
+        data={adjustments}
+        isLoading={isLoading}
+        isFetching={isFetching}
+        onSelectAdjustment={setSelectedAdjustment}
+        formatRupiah={formatRupiah}
+        formatTanggal={formatTanggal}
+      />
+
+      {/* Modal Detail Koreksi */}
+      <AdjustmentDetailModal
+        adjustment={selectedAdjustment}
+        onClose={() => setSelectedAdjustment(null)}
+        formatRupiah={formatRupiah}
+        formatTanggal={formatTanggal}
+      />
+    </div>
+  );
+}   

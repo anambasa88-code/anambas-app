@@ -1,228 +1,325 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { X, UserPlus, User, CreditCard, MapPin, FileText, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  X,
+  UserPlus,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  KeyRound,
+} from "lucide-react";
 
 const INITIAL_FORM = {
-  nama_lengkap:  "",
+  nama_lengkap: "",
   jenis_kelamin: "LAKI_LAKI",
-  nik:           "",
-  desa:          "",
-  alamat:        "",
+  nik: "",
+  desa: "",
+  alamat: "",
 };
 
-function InputField({ label, icon: Icon, required, error, hint, children }) {
-  return (
-    <div className="space-y-1.5">
-      <label className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-700">
-        {Icon && <Icon className="w-3.5 h-3.5 text-slate-400" />}
-        {label}
-        {required && <span className="text-red-500 ml-0.5">*</span>}
-      </label>
-      {children}
-      {error && (
-        <div className="flex items-center gap-1.5">
-          <AlertCircle className="w-3 h-3 text-red-500 flex-shrink-0" />
-          <p className="text-[11px] font-medium text-red-600">{error}</p>
-        </div>
-      )}
-      {hint && !error && (
-        <p className="text-[11px] text-slate-400">{hint}</p>
-      )}
-    </div>
-  );
-}
-
 export default function TambahNasabahModal({ isOpen, onClose }) {
-  const [form, setForm]       = useState(INITIAL_FORM);
-  const [loading, setLoading] = useState(false);
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState(INITIAL_FORM);
 
   useEffect(() => {
     if (isOpen) setForm(INITIAL_FORM);
   }, [isOpen]);
 
+  // Tutup modal dengan tombol Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !mutation.isPending) {
+        onClose(false);
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  const mutation = useMutation({
+    mutationFn: async (payload) => {
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+      const res = await fetch("/api/users/nasabah", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || data.message || "Gagal mendaftarkan nasabah");
+      }
+      return data;
+    },
+    onSuccess: () => {
+      toast.success("Nasabah baru berhasil didaftarkan");
+      queryClient.invalidateQueries({ queryKey: ["daftar-nasabah"] });
+      queryClient.invalidateQueries({ queryKey: ["nasabah-list"] });
+      queryClient.invalidateQueries({ queryKey: ["petugas-dashboard"] });
+      onClose(true);
+    },
+    onError: (err) => {
+      toast.error(err.message);
+    },
+  });
+
   if (!isOpen) return null;
 
-  const nikError = form.nik && form.nik.length > 0 && form.nik.length !== 16
-    ? `NIK harus tepat 16 digit (sekarang ${form.nik.length})`
-    : null;
+  const isNikInvalid = form.nik.length > 0 && form.nik.length !== 16;
+  const isNikValid = form.nik.length === 16;
+  const isFormValid = form.nama_lengkap.trim() !== "" && !isNikInvalid;
 
-  const nikValid = form.nik.length === 16;
-
-  const set = (key) => (e) => setForm((p) => ({ ...p, [key]: e.target.value }));
-
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.nama_lengkap.trim()) return toast.error("Nama lengkap wajib diisi");
-    if (form.nik && form.nik.length !== 16) return toast.error("NIK harus tepat 16 digit");
-
-    setLoading(true);
-    try {
-      const token = localStorage.getItem("bs_token");
-      const res   = await fetch("/api/users/nasabah", {
-        method:  "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body:    JSON.stringify({ ...form, peran: "NASABAH" }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal menyimpan data");
-      toast.success("Nasabah berhasil didaftarkan!");
-      onClose(true);
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setLoading(false);
+    if (!form.nama_lengkap.trim()) {
+      toast.error("Nama lengkap wajib diisi");
+      return;
     }
+    if (isNikInvalid) {
+      toast.error("NIK harus tepat 16 digit atau dikosongkan");
+      return;
+    }
+
+    mutation.mutate({
+      ...form,
+      nama_lengkap: form.nama_lengkap.trim(),
+      desa: form.desa.trim(),
+      alamat: form.alamat.trim(),
+      peran: "NASABAH",
+    });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tambah-nasabah-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
+      {/* Backdrop */}
+      <div
+        onClick={() => !mutation.isPending && onClose(false)}
+        className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px] transition-opacity"
+      />
 
-        {/* ── Header ── */}
-        <div className="relative bg-emerald-600 px-6 pt-6 pb-8">
-          {/* Decorative circles */}
-          <div className="absolute -top-4 -right-4 w-24 h-24 bg-white/10 rounded-full" />
-          <div className="absolute bottom-0 left-8 w-16 h-16 bg-black/10 rounded-full" />
-
-          <div className="relative flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-white/20 rounded-2xl flex items-center justify-center">
-                <UserPlus className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h2 className="text-[16px] font-bold text-white">Daftarkan Nasabah</h2>
-                <p className="text-[11px] text-emerald-100 mt-0.5">Isi data nasabah baru di bawah ini</p>
-              </div>
+      {/* Modal Container */}
+      <div className="relative w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Header Bersih */}
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/60 flex items-center justify-center shrink-0">
+              <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             </div>
-            <button onClick={() => onClose(false)}
-              className="p-1.5 hover:bg-white/20 rounded-xl transition-colors">
-              <X className="w-4 h-4 text-white" />
-            </button>
+            <div className="min-w-0">
+              <h2
+                id="tambah-nasabah-title"
+                className="text-[14px] font-bold text-slate-900 dark:text-white leading-tight truncate"
+              >
+                Daftarkan Nasabah Baru
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                Lengkapi data identitas untuk membuat rekening sampah
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onClose(false)}
+            disabled={mutation.isPending}
+            aria-label="Tutup modal"
+            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* ── Form ── */}
+        {/* Form Body */}
         <form onSubmit={handleSubmit}>
-          <div className="px-6 py-5 space-y-4 max-h-[60vh] overflow-y-auto">
-
+          <div className="p-5 space-y-3.5 max-h-[72vh] overflow-y-auto">
             {/* Nama Lengkap */}
-            <InputField label="Nama Lengkap" icon={User} required>
+            <div className="space-y-1">
+              <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300">
+                Nama Lengkap <span className="text-rose-500">*</span>
+              </label>
               <input
                 type="text"
+                required
                 value={form.nama_lengkap}
-                onChange={set("nama_lengkap")}
-                placeholder="Masukkan nama lengkap"
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all text-[13px] font-medium text-slate-800 dark:text-white placeholder:text-slate-300 placeholder:font-normal"
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, nama_lengkap: e.target.value }))
+                }
+                placeholder="Masukkan nama lengkap sesuai KTP"
+                className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all"
               />
-            </InputField>
-
-            {/* Jenis Kelamin */}
-            <InputField label="Jenis Kelamin" icon={User}>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { value: "LAKI_LAKI", label: "Laki-laki"  },
-                  { value: "PEREMPUAN", label: "Perempuan"   },
-                ].map(({ value, label }) => (
-                  <button key={value} type="button"
-                    onClick={() => setForm((p) => ({ ...p, jenis_kelamin: value }))}
-                    className={`py-3 rounded-2xl text-[12px] font-semibold transition-all border-2 ${
-                      form.jenis_kelamin === value
-                        ? "bg-emerald-600 border-emerald-600 text-white shadow-sm shadow-emerald-600/20"
-                        : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-300"
-                    }`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </InputField>
+            </div>
 
             {/* NIK */}
-            <InputField
-              label="NIK"
-              icon={CreditCard}
-              error={nikError}
-              hint="16 digit sesuai KTP (opsional)"
-            >
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-[11.5px] font-medium text-slate-700 dark:text-slate-300">
+                  NIK{" "}
+                  <span className="text-slate-400 font-normal">(Opsional)</span>
+                </label>
+                <span
+                  className={`text-[10.5px] tabular-nums font-medium ${
+                    isNikInvalid
+                      ? "text-rose-500"
+                      : isNikValid
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-slate-400"
+                  }`}
+                >
+                  {form.nik.length}/16 digit
+                </span>
+              </div>
               <div className="relative">
                 <input
                   type="text"
                   maxLength={16}
+                  inputMode="numeric"
                   value={form.nik}
-                  onChange={(e) => setForm((p) => ({ ...p, nik: e.target.value.replace(/\D/g, "") }))}
-                  placeholder="3201xxxxxxxxxxxx"
-                  className={`w-full px-4 py-3 pr-11 bg-slate-50 dark:bg-slate-800 border-2 rounded-2xl outline-none transition-all text-[13px] font-mono text-slate-800 dark:text-white placeholder:text-slate-300 placeholder:font-sans placeholder:font-normal ${
-                    nikError
-                      ? "border-red-400 focus:ring-4 focus:ring-red-500/10"
-                      : nikValid
-                      ? "border-emerald-400 focus:ring-4 focus:ring-emerald-500/10"
-                      : "border-slate-200 dark:border-slate-700 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-500/10"
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      nik: e.target.value.replace(/\D/g, ""),
+                    }))
+                  }
+                  placeholder="Contoh: 2105xxxxxxxxxxxx"
+                  className={`w-full h-9 px-3 pr-9 rounded-lg bg-white dark:bg-slate-950 border text-[13px] font-mono tabular-nums text-slate-900 dark:text-slate-100 placeholder:font-sans placeholder:text-slate-400 focus:outline-none focus:ring-2 transition-all ${
+                    isNikInvalid
+                      ? "border-rose-300 dark:border-rose-800 focus:border-rose-500 focus:ring-rose-500/15"
+                      : isNikValid
+                      ? "border-emerald-300 dark:border-emerald-800 focus:border-emerald-500 focus:ring-emerald-500/15"
+                      : "border-slate-200/90 dark:border-slate-800 focus:border-emerald-500 focus:ring-emerald-500/15"
                   }`}
                 />
-                {/* Status icon */}
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
-                  {nikValid && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                  {nikError && <AlertCircle className="w-4 h-4 text-red-500" />}
-                  {!nikValid && !nikError && form.nik.length > 0 && (
-                    <span className="text-[10px] font-bold text-slate-400">{form.nik.length}/16</span>
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                  {isNikValid && (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                  )}
+                  {isNikInvalid && (
+                    <AlertCircle className="w-4 h-4 text-rose-500" />
                   )}
                 </div>
               </div>
-            </InputField>
+              {isNikInvalid && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                  NIK harus tepat 16 digit (saat ini {form.nik.length} digit).
+                </p>
+              )}
+            </div>
 
-            {/* Desa */}
-            <InputField label="Desa / Kelurahan" icon={MapPin}>
-              <input
-                type="text"
-                value={form.desa}
-                onChange={set("desa")}
-                placeholder="Contoh: Desa Makmur"
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all text-[13px] font-medium text-slate-800 dark:text-white placeholder:text-slate-300 placeholder:font-normal"
-              />
-            </InputField>
+            {/* Grid 2 Kolom: Jenis Kelamin & Desa */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Segmented Control Jenis Kelamin */}
+              <div className="space-y-1">
+                <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300">
+                  Jenis Kelamin
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 h-9 rounded-lg bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+                  {[
+                    { value: "LAKI_LAKI", label: "Laki-laki" },
+                    { value: "PEREMPUAN", label: "Perempuan" },
+                  ].map((opt) => {
+                    const active = form.jenis_kelamin === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setForm((p) => ({ ...p, jenis_kelamin: opt.value }))
+                        }
+                        className={`rounded-md text-[12px] transition-all ${
+                          active
+                            ? "bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 font-semibold shadow-2xs ring-1 ring-slate-200/80 dark:ring-slate-700"
+                            : "text-slate-600 dark:text-slate-400 font-medium hover:text-slate-900 dark:hover:text-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            {/* Alamat */}
-            <InputField label="Alamat Lengkap" icon={FileText}>
+              {/* Desa */}
+              <div className="space-y-1">
+                <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300">
+                  Desa / Kelurahan
+                </label>
+                <input
+                  type="text"
+                  value={form.desa}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, desa: e.target.value }))
+                  }
+                  placeholder="Contoh: Langir"
+                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all"
+                />
+              </div>
+            </div>
+
+            {/* Alamat Lengkap */}
+            <div className="space-y-1">
+              <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300">
+                Alamat Lengkap
+              </label>
               <textarea
                 rows={2}
                 value={form.alamat}
-                onChange={set("alamat")}
-                placeholder="Jl. Merdeka No. 123, RT 01/RW 02"
-                className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 transition-all text-[13px] font-medium text-slate-800 dark:text-white placeholder:text-slate-300 placeholder:font-normal resize-none"
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, alamat: e.target.value }))
+                }
+                placeholder="Nama jalan, nomor rumah, atau RT/RW"
+                className="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 text-[13px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 transition-all resize-none"
               />
-            </InputField>
+            </div>
 
+            {/* Callout PIN Default Minimalis */}
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/50 text-[11.5px] text-amber-800 dark:text-amber-300">
+              <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                PIN default nasabah baru:{" "}
+                <strong className="font-mono font-bold tracking-wider tabular-nums">
+                  123456
+                </strong>{" "}
+                (ingatkan nasabah untuk segera mengganti PIN).
+              </span>
+            </div>
           </div>
 
-          {/* ── Footer ── */}
-          <div className="px-6 pb-6 space-y-3 border-t border-slate-100 dark:border-slate-800 pt-4">
-
-            {/* PIN Info */}
-            <div className="flex items-center gap-3 px-4 py-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl">
-              <div className="w-7 h-7 bg-amber-100 dark:bg-amber-900/40 rounded-xl flex items-center justify-center flex-shrink-0">
-                <CreditCard className="w-3.5 h-3.5 text-amber-600" />
-              </div>
-              <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                PIN default nasabah: <span className="font-black tracking-widest">123456</span> — ingatkan nasabah untuk segera menggantinya
-              </p>
-            </div>
-
-            {/* Buttons */}
-            <div className="flex gap-2">
-              <button type="button" onClick={() => onClose(false)}
-                className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-2xl text-[13px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-all">
-                Batal
-              </button>
-              <button type="submit" disabled={loading}
-                className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-700 text-white disabled:text-slate-400 rounded-2xl text-[13px] font-semibold transition-all shadow-sm shadow-emerald-600/20 disabled:shadow-none flex items-center justify-center gap-2 active:scale-[0.98]">
-                {loading
-                  ? <><Loader2 className="w-4 h-4 animate-spin" /> Mendaftarkan...</>
-                  : <><UserPlus className="w-4 h-4" /> Daftarkan Nasabah</>
-                }
-              </button>
-            </div>
-
+          {/* Footer Aksi */}
+          <div className="flex items-center justify-end gap-2 px-5 py-3 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => onClose(false)}
+              disabled={mutation.isPending}
+              className="px-3.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={mutation.isPending || !isFormValid}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-[12px] font-semibold text-white shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              {mutation.isPending && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              <span>
+                {mutation.isPending ? "Mendaftarkan..." : "Daftarkan Nasabah"}
+              </span>
+            </button>
           </div>
         </form>
       </div>

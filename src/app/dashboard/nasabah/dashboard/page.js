@@ -1,352 +1,236 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import DashboardLayout from "@/components/DashboardLayout";
-import {
-  Wallet, Package, TrendingUp, History, Waves,
-  Users as UsersRound, Trash2, ArrowUpRight, ArrowDownRight,
-} from "lucide-react";
+import { History, ArrowUpRight, RefreshCw } from "lucide-react";
 
-export default function NasabahDashboard() {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState({
-    total_kg: 0,
-    total_rp: 0,
-    per_tipe: {},
-    per_kategori: {},
-    total_transaksi_setor: 0,
-    total_transaksi_tarik: 0,
-    saldo_aktif: 0,
-    total_penarikan_rp: 0,
-    transaksi_metode_bayar: {},
-    perputaran_uang_per_metode: {},
-  });
+import DashboardStatsGrid from "@/components/nasabah/dashboard/DashboardStatsGrid";
+import SetoranTipeSection from "@/components/nasabah/dashboard/SetoranTipeSection";
+import KategoriChartSection from "@/components/nasabah/dashboard/KategoriChartSection";
 
-  const fetchDashboard = async () => {
-    try {
-      const token = localStorage.getItem("bs_token");
-      if (!token) {
-        toast.error("Token tidak ditemukan, silakan login ulang");
-        window.location.href = "/login";
-        return;
-      }
+const CATEGORY_COLORS = {
+  PLASTIK: "#0ea5e9",
+  KERTAS: "#10b981",
+  LOGAM: "#475569",
+  CAMPURAN: "#6366f1",
+  LAINNYA: "#94a3b8",
+};
 
-      const res = await fetch("/api/users/nasabah/dashboard", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+const getCategoryColor = (kategori) => {
+  if (!kategori) return CATEGORY_COLORS.LAINNYA;
+  const key = String(kategori).toUpperCase().trim();
+  return CATEGORY_COLORS[key] || CATEGORY_COLORS.LAINNYA;
+};
 
-      if (!res.ok) {
-        if (res.status === 401) {
-          toast.error("Sesi berakhir, silakan login ulang");
-          localStorage.clear();
-          window.location.href = "/login";
-          return;
-        }
-        throw new Error("Gagal mengambil dashboard");
-      }
+const formatRupiah = (num) => {
+  const safeNum = Number(num) || 0;
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(safeNum);
+};
 
-      const json = await res.json();
-      setData(json || {});
-    } catch (err) {
-      console.error(err);
-      toast.error("Gagal memuat dashboard");
-    } finally {
-      setLoading(false);
+const formatKg = (num) => {
+  const safeNum = Number(num) || 0;
+  return `${safeNum.toLocaleString("id-ID", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} kg`;
+};
+
+async function fetchNasabahDashboard({ signal }) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+
+  if (!token) {
+    toast.error("Token tidak ditemukan, silakan login ulang");
+    if (typeof window !== "undefined") {
+      window.location.href = "/login";
     }
-  };
-
-  useEffect(() => {
-    fetchDashboard();
-  }, []);
-
-
-  // Format currency
-  const formatRupiah = (num) => {
-    return new Intl.NumberFormat("id-ID", {
-      style: "currency",
-      currency: "IDR",
-      minimumFractionDigits: 0,
-    }).format(num);
-  };
-
-  // Skeleton loading
-  if (loading) {
-    return (
-      <DashboardLayout>
-        <div className="p-6 max-w-7xl mx-auto">
-          <div className="animate-pulse space-y-6">
-            <div className="h-8 w-64 rounded-lg bg-gray-200 dark:bg-slate-800" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <div
-                  key={i}
-                  className="h-40 rounded-2xl bg-gray-100 dark:bg-slate-800"
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </DashboardLayout>
-    );
+    throw new Error("Token tidak ditemukan");
   }
 
-  const {
-    total_kg = 0,
-    saldo_aktif = 0,
-    per_tipe = {},
-    per_kategori = {},
-    total_transaksi_setor = 0,
-    total_transaksi_tarik = 0,
-  } = data;
+  const res = await fetch("/api/users/nasabah/dashboard", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  });
 
-  // Get top 3 categories
-  const topKategori = Object.entries(per_kategori || {})
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, 3);
+  if (!res.ok) {
+    if (res.status === 401) {
+      toast.error("Sesi berakhir, silakan login ulang");
+      if (typeof window !== "undefined") {
+        localStorage.clear();
+        window.location.href = "/login";
+      }
+      throw new Error("Sesi berakhir");
+    }
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.message || "Gagal mengambil data dashboard");
+  }
+
+  return res.json();
+}
+
+export default function NasabahDashboardPage() {
+  const {
+    data: rawData,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
+    queryKey: ["nasabah-dashboard"],
+    queryFn: fetchNasabahDashboard,
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
+
+  const data = rawData && typeof rawData === "object" ? rawData : {};
+
+  const totalKg = Number(data.total_kg) || 0;
+  const totalRp = Number(data.total_rp) || 0;
+  const saldoAktif = Number(data.saldo_aktif) || 0;
+  const totalPenarikanRp = Number(data.total_penarikan_rp) || 0;
+  const totalTransaksiSetor = Number(data.total_transaksi_setor) || 0;
+  const totalTransaksiTarik = Number(data.total_transaksi_tarik) || 0;
+
+  const perTipe =
+    data.per_tipe && typeof data.per_tipe === "object" ? data.per_tipe : {};
+  const communityKg = Number(perTipe.COMMUNITY) || 0;
+  const oceanDebrisKg = Number(perTipe.OCEAN_DEBRIS) || 0;
+
+  const metodeBayarObj =
+    data.perputaran_uang_per_metode &&
+    typeof data.perputaran_uang_per_metode === "object"
+      ? data.perputaran_uang_per_metode
+      : {};
+  const tabungRp = Number(metodeBayarObj.TABUNG) || 0;
+  const jualLangsungRp = Number(metodeBayarObj.JUAL_LANGSUNG) || 0;
+
+  const perKategoriObj =
+    data.per_kategori && typeof data.per_kategori === "object"
+      ? data.per_kategori
+      : {};
+
+  const kategoriEntries = Object.entries(perKategoriObj)
+    .map(([kategori, berat]) => ({
+      kategori,
+      berat: Number(berat) || 0,
+      persentase: totalKg > 0 ? ((Number(berat) || 0) / totalKg) * 100 : 0,
+      fill: getCategoryColor(kategori),
+    }))
+    .filter((item) => item.berat > 0)
+    .sort((a, b) => b.berat - a.berat);
 
   return (
-    <DashboardLayout>
-      <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 md:space-y-8">
-        {/* Header */}
-        <div className="space-y-2">
-          <h1 className="text-2xl md:text-3xl font-bold text-gray-800 dark:text-white">
+    <div className="p-5 md:p-6 w-full space-y-5">
+      {/* Header Halaman */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
             Dashboard Nasabah
           </h1>
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            Pantau saldo, setoran sampah, dan riwayat transaksi Anda
+          <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Ringkasan saldo tabungan, berat terkumpul, dan kontribusi kategori sampah Anda
           </p>
         </div>
 
-        {/* Main Stats - 3 Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-          {/* Saldo Total */}
-          <div className="relative overflow-hidden p-6 rounded-2xl border border-green-200 shadow-lg bg-gradient-to-br from-green-500 to-green-600 text-white">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full -mr-16 -mt-16" />
-            <div className="relative">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center">
-                  <Wallet className="w-6 h-6" />
-                </div>
-                <TrendingUp className="w-5 h-5 opacity-70" />
-              </div>
-              <p className="text-sm opacity-90 mb-1">Saldo Saat Ini</p>
-              <p className="text-2xl md:text-3xl font-bold">
-                {formatRupiah(saldo_aktif)}
-              </p>
-            </div>
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
+            />
+            <span>{isFetching ? "Memuat..." : "Refresh"}</span>
+          </button>
 
-          {/* Total Setoran */}
-          <div className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-white dark:bg-slate-900 dark:border-slate-700">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 rounded-xl bg-green-50 dark:bg-green-900/30 flex items-center justify-center">
-                <Package className="w-6 h-6 text-green-600 dark:text-green-400" />
-              </div>
-              <div className="text-right">
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Total Transaksi
-                </p>
-                <p className="text-lg font-bold text-gray-800 dark:text-white">
-                  {total_transaksi_setor}
-                </p>
-              </div>
-            </div>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-              Total Setoran
-            </p>
-            <p className="text-2xl font-bold text-green-600 dark:text-green-400">
-              {total_kg.toFixed(2)} kg
-            </p>
-          </div>
-
-          {/* Total Penarikan */}
-          <div className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-white dark:bg-slate-900 dark:border-slate-700">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 rounded-xl bg-orange-50 dark:bg-orange-900/30 flex items-center justify-center">
-                <History className="w-6 h-6 text-orange-600 dark:text-orange-400" />
-              </div>
-              <ArrowDownRight className="w-5 h-5 text-orange-500" />
-            </div>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-              Total Penarikan
-            </p>
-            <p className="text-2xl font-bold text-gray-800 dark:text-white">
-              {total_transaksi_tarik}
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-              Transaksi Tarik Dana
-            </p>
-          </div>
-        </div>
-
-        {/* Tipe Setoran - 2 Cards */}
-        <div>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">
-            Setoran Berdasarkan Tipe
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-            {/* Community */}
-            <div className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-white dark:bg-slate-900 dark:border-slate-700 hover:border-green-300 dark:hover:border-green-700 transition-all">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-10 h-10 rounded-lg bg-green-50 dark:bg-green-900/30 flex items-center justify-center">
-                      <UsersRound className="w-5 h-5 text-green-600 dark:text-green-400" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Community
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-500">
-                        Sampah dari komunitas
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-2xl md:text-3xl font-bold text-gray-800 dark:text-white">
-                    {(per_tipe?.COMMUNITY || 0).toFixed(2)}{" "}
-                    <span className="text-base md:text-lg text-gray-500">
-                      kg
-                    </span>
-                  </p>
-                  <div className="mt-3 pt-3 border-t border-gray-200 dark:border-slate-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {(
-                        ((per_tipe?.COMMUNITY || 0) / (total_kg || 1)) *
-                        100
-                      ).toFixed(1)}
-                      % dari total
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Ocean Debris */}
-            <div className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-white dark:bg-slate-900 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 transition-all">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center">
-                      <Waves className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Ocean Debris
-                      </p>
-                      <p className="text-xs text-gray-500 dark:text-gray-500">
-                        Sampah dari laut
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-2xl md:text-3xl font-bold text-gray-800 dark:text-white">
-                    {(per_tipe?.OCEAN_DEBRIS || 0).toFixed(2)}{" "}
-                    <span className="text-base md:text-lg text-gray-500">
-                      kg
-                    </span>
-                  </p>
-                  <div className="mt-3 pt-3 border-t border-gray-200 dark:border-slate-700">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {(
-                        ((per_tipe?.OCEAN_DEBRIS || 0) / (total_kg || 1)) *
-                        100
-                      ).toFixed(1)}
-                      % dari total
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Top 3 Kategori Sampah */}
-        <div>
-          <h2 className="text-lg font-semibold text-gray-800 dark:text-white mb-4">
-            Top 3 Kategori Sampah Terbanyak
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-            {topKategori.length === 0 ? (
-              <div className="col-span-3 p-8 text-center text-gray-500 dark:text-gray-400 border border-dashed border-gray-300 dark:border-slate-700 rounded-2xl">
-                Belum ada data kategori sampah
-              </div>
-            ) : (
-              topKategori.map(([kategori, berat], index) => (
-                <div
-                  key={kategori}
-                  className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-white dark:bg-slate-900 dark:border-slate-700 hover:shadow-md transition-all"
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <div
-                        className={`
-                        w-10 h-10 rounded-lg flex items-center justify-center
-                        ${index === 0 ? "bg-yellow-50 dark:bg-yellow-900/30" : ""}
-                        ${index === 1 ? "bg-gray-100 dark:bg-gray-800" : ""}
-                        ${index === 2 ? "bg-orange-50 dark:bg-orange-900/30" : ""}
-                      `}
-                      >
-                        <Trash2
-                          className={`
-                          w-5 h-5
-                          ${index === 0 ? "text-yellow-600 dark:text-yellow-400" : ""}
-                          ${index === 1 ? "text-gray-600 dark:text-gray-400" : ""}
-                          ${index === 2 ? "text-orange-600 dark:text-orange-400" : ""}
-                        `}
-                        />
-                      </div>
-                      <div>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">
-                          #{index + 1}
-                        </p>
-                        <p className="text-sm font-semibold text-gray-800 dark:text-white">
-                          {kategori}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xl md:text-2xl font-bold text-gray-800 dark:text-white">
-                    {berat.toFixed(2)}{" "}
-                    <span className="text-sm text-gray-500">kg</span>
-                  </p>
-                  <div className="mt-3 pt-3 border-t border-gray-200 dark:border-slate-700">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-gray-500 dark:text-gray-400">
-                        Kontribusi
-                      </span>
-                      <span className="font-semibold text-green-600 dark:text-green-400">
-                        {((berat / total_kg) * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="p-6 rounded-2xl border border-gray-200 shadow-sm bg-gradient-to-r from-green-50 to-blue-50 dark:from-slate-800 dark:to-slate-900 dark:border-slate-700">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-lg font-semibold text-gray-800 dark:text-white mb-1">
-                Lihat Riwayat Lengkap
-              </h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Cek semua transaksi setoran dan penarikan Anda
-              </p>
-            </div>
-            <a
-              href="/dashboard/nasabah/riwayat"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-green-600 text-white font-semibold hover:bg-green-700 transition-all shadow-lg hover:shadow-xl"
-            >
-              <History className="w-5 h-5" />
-              Riwayat
-              <ArrowUpRight className="w-4 h-4" />
-            </a>
-          </div>
+          <Link
+            href="/dashboard/nasabah/riwayat"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/40 text-[12px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/50 transition-colors"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Riwayat Transaksi</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
       </div>
-    </DashboardLayout>
+
+      {/* Error Banner */}
+      {isError && (
+        <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-4">
+          <p className="text-[12px] text-rose-700 dark:text-rose-300">
+            {error?.message || "Terjadi kesalahan saat memuat data dashboard."}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-3 py-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors shrink-0"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
+      {/* Skeleton Loading State */}
+      {isLoading ? (
+        <div className="space-y-5 animate-pulse">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-[118px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:p-5"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-[132px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:p-5"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 h-[320px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:p-5" />
+            <div className="h-[320px] rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 md:p-5" />
+          </div>
+        </div>
+      ) : (
+        <>
+          <DashboardStatsGrid
+            saldoAktif={saldoAktif}
+            tabungRp={tabungRp}
+            totalKg={totalKg}
+            totalTransaksiSetor={totalTransaksiSetor}
+            totalRp={totalRp}
+            jualLangsungRp={jualLangsungRp}
+            totalPenarikanRp={totalPenarikanRp}
+            totalTransaksiTarik={totalTransaksiTarik}
+            formatRupiah={formatRupiah}
+            formatKg={formatKg}
+          />
+
+          <SetoranTipeSection
+            communityKg={communityKg}
+            oceanDebrisKg={oceanDebrisKg}
+            totalKg={totalKg}
+            formatKg={formatKg}
+          />
+
+          <KategoriChartSection
+            kategoriEntries={kategoriEntries}
+            formatKg={formatKg}
+          />
+        </>
+      )}
+    </div>
   );
 }
