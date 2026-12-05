@@ -3,358 +3,381 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import Marquee from "react-fast-marquee";
 import CaraKerja from "@/components/CaraKerja";
 import ProsedurDetail from "@/components/ProsedurDetail";
 import KontakBankSampah from "@/components/KontakBankSampah";
-import { Instagram, CheckCircle, ExternalLink } from "lucide-react";
+import {
+  Instagram,
+  CheckCircle2,
+  ExternalLink,
+  ArrowRight,
+  Menu,
+  X,
+  ShieldCheck,
+  BarChart3,
+  Leaf,
+} from "lucide-react";
 
 export default function LandingPage() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
+  const navLinks = [
+    { id: "cara-kerja", label: "Cara Kerja" },
+    { id: "prosedur-detail", label: "SOP Penyetoran" },
+    { id: "kontak-bank-sampah", label: "Jaringan Unit" },
+    { id: "manfaat", label: "Manfaat" },
+  ];
+
+  const handleSmoothScroll = (e, targetId) => {
+    e.preventDefault();
+    setIsMenuOpen(false);
+
+    if (targetId === "top") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const element = document.getElementById(targetId);
+    if (element) {
+      const navbarOffset = 64;
+      const elementPosition = element.getBoundingClientRect().top;
+      const offsetPosition = elementPosition + window.scrollY - navbarOffset;
+
+      window.scrollTo({
+        top: offsetPosition,
+        behavior: "smooth",
+      });
+    }
+  };
+
   return (
-    <div className="bg-white text-slate-700">
-      {/* ===== NAVBAR PREMIUM ===== */}
-      <header
-        className="sticky top-0 z-50 w-full"
-        style={{ marginTop: 0, marginBottom: 0 }}
-      >
-        <div
-          className="bg-white/60 backdrop-blur-xl shadow-[0_4px_30px_rgba(0,0,0,0.06)] border-b border-white/40"
-          style={{ margin: 0, padding: 0 }}
-        >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex justify-between items-center">
-            {/* LOGO AREA */}
-            <Link href="/" className="flex items-center gap-4 group">
-              <Image
-                src="/logos/parongpong.png"
-                alt="Parongpong"
-                width={42}
-                height={42}
-                className="object-contain transition-all duration-300 group-hover:scale-110 flex-shrink-0"
-              />
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-800 whitespace-nowrap">
-                Dashboard Bank Sampah Anambas
-              </h1>
-              <Image
-                src="/logos/anambas.png"
-                alt="Anambas Foundation"
-                width={42}
-                height={42}
-                className="object-contain transition-all duration-300 group-hover:scale-110 flex-shrink-0"
-              />
-            </Link>
+    <div className="min-h-screen bg-white text-slate-700 antialiased selection:bg-emerald-500/20 selection:text-emerald-900">
+      {/* ===== NAVBAR SAAS ===== */}
+      <header className="sticky top-0 z-50 w-full bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Logo Yayasan Anambas Diperbesar Tanpa Teks Samping */}
+          <a
+            href="#top"
+            onClick={(e) => handleSmoothScroll(e, "top")}
+            aria-label="Kembali ke atas"
+            className="flex items-center flex-shrink-0 focus:outline-none"
+          >
+            <Image
+              src="/logos/yayasananambas.webp"
+              alt="Yayasan Anambas"
+              width={160}
+              height={52}
+              className="h-11 sm:h-12 w-auto object-contain"
+              priority
+            />
+          </a>
 
-            {/* BUTTON AREA */}
-            <div className="hidden md:flex items-center gap-4">
-              <Link
-                href="/auth/login"
-                className="px-6 py-2.5 rounded-full font-semibold text-white bg-[#1D293D] hover:bg-[#233049] transition-all"
+          {/* Desktop Navigation (Smooth Scroll) */}
+          <nav className="hidden md:flex items-center gap-7">
+            {navLinks.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                onClick={(e) => handleSmoothScroll(e, item.id)}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
               >
-                Mulai Menabung Sekarang
-              </Link>
-            </div>
+                {item.label}
+              </a>
+            ))}
+          </nav>
 
-            {/* MOBILE ICON */}
-            <button
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="md:hidden text-slate-700"
-            >
-              {isMenuOpen ? (
-                <svg
-                  className="w-7 h-7"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className="w-7 h-7"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="2"
-                    d="M4 8h16M4 16h16"
-                  />
-                </svg>
-              )}
-            </button>
-          </div>
-
-          {/* MOBILE MENU */}
-          {isMenuOpen && (
-            <div className="md:hidden flex flex-col gap-3 bg-white px-6 py-4 border-t">
-              <Link
-                href="/auth/login"
-                className="bg-white text-center text-slate-700 border border-slate-300 py-2 rounded-xl"
-              >
-                Mulai Menabung Sekarang
-              </Link>
-            </div>
-          )}
-        </div>
-      </header>
-      {/* ===== HERO SECTION ===== */}
-      <section
-        className="relative bg-cover bg-center h-[80vh]"
-        style={{ backgroundImage: `url('/anambas-bg4.jpg')` }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-b from-slate-900/70 via-slate-900/50 to-slate-900/80"></div>
-        <div className="relative max-w-7xl mx-auto px-4 h-full flex flex-col justify-center text-center text-white">
-          <div className="inline-flex items-center gap-2 self-center px-4 py-1.5 rounded-full border border-teal-400/40 bg-teal-500/10 backdrop-blur-sm text-xs sm:text-sm font-semibold tracking-wide text-teal-300 mb-6">
-            KABUPATEN KEPULAUAN ANAMBAS
-          </div>
-
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight drop-shadow-lg">
-            Dashboard Bank Sampah <span className="text-teal-400">Anambas</span>
-          </h1>
-          <p className="mt-4 text-lg sm:text-xl max-w-2xl mx-auto text-slate-200">
-            Kelola, pantau, dan tingkatkan pengelolaan sampah secara digital
-            untuk Anambas yang lebih bersih dan berkelanjutan.
-          </p>
-
-          {/* TOMBOL LOGIN & TENTANG YAYASAN */}
-          {/* Mengubah ke flex-col di semua ukuran layar dan memberi lebar sama (opsional: w-full sm:w-auto) */}
-          <div className="mt-10 flex flex-col items-center justify-center gap-4">
+          {/* Desktop Actions */}
+          <div className="hidden md:flex items-center gap-2.5">
             <Link
               href="/auth/login"
-              className="w-full sm:w-auto inline-block px-10 py-4 text-base sm:text-lg font-semibold bg-teal-600 hover:bg-teal-500 text-white transition-colors duration-300 rounded-xl shadow-lg shadow-teal-900/40"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium transition-colors shadow-2xs"
             >
-              Mulai Menabung Sekarang
+              <span>Masuk Dashboard</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-
-            <a
-              href="https://anambasfoundation.org/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-4 text-base sm:text-lg font-medium border border-white/30 text-white hover:bg-white/10 transition-colors duration-300 rounded-xl"
-            >
-              Kenali Yayasan Kami
-              <ExternalLink className="w-4 h-4" />
-            </a>
           </div>
 
-          {/* TAMBAHAN INFO KECIL */}
-          <div className="mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm text-slate-300">
-            {[
-              "Dashboard Bank Sampah Digital",
-              "Ramah Lingkungan",
-              "Berkelanjutan",
-            ].map((label) => (
-              <span key={label} className="flex items-center gap-2">
-                <svg
-                  className="w-4 h-4 text-teal-400 flex-shrink-0"
-                  fill="currentColor"
-                  viewBox="0 0 20 20"
+          {/* Mobile Menu Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen(!isMenuOpen)}
+            aria-label="Toggle Menu"
+            className="md:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50"
+          >
+            {isMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+
+        {/* Mobile Drawer */}
+        {isMenuOpen && (
+          <div className="md:hidden bg-white border-t border-slate-200/80 px-4 py-4 space-y-3">
+            <div className="flex flex-col space-y-1">
+              {navLinks.map((item) => (
+                <a
+                  key={item.id}
+                  href={`#${item.id}`}
+                  onClick={(e) => handleSmoothScroll(e, item.id)}
+                  className="px-3 py-2 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {label}
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-      {/* ===== PREMIUM MARQUEE ===== */}
-      <div className="w-full py-10 bg-slate-50">
-        <Marquee speed={25} gradient={true}>
-          <div className="flex items-center gap-32">
-            <Image
-              src="/logos/parongpong.png"
-              alt="Parongpong"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/anambas.png"
-              alt="Anambas Foundation"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/parongpong.png"
-              alt="Parongpong"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/anambas.png"
-              alt="Anambas Foundation"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-          </div>
-        </Marquee>
-      </div>
-      {/* ===== CARA KERJA PREMIUM ===== */}
-      <CaraKerja />
-      {/* ===== PREMIUM MARQUEE ===== */}
-      <div className="w-full py-10 bg-slate-50">
-        <Marquee speed={25} gradient={true}>
-          <div className="flex items-center gap-32">
-            <Image
-              src="/logos/parongpong.png"
-              alt="Parongpong"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/anambas.png"
-              alt="Anambas Foundation"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/parongpong.png"
-              alt="Parongpong"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-            <Image
-              src="/logos/anambas.png"
-              alt="Anambas Foundation"
-              width={180}
-              height={180}
-              className="grayscale opacity-80"
-            />
-          </div>
-        </Marquee>
-      </div>
-      {/* ===== PROSEDUR DETAIL ===== */}
-      <ProsedurDetail />
-      {/* ===== KONTAK BANK SAMPAH ===== */}
-      <KontakBankSampah />
-      {/* ===== MANFAAT (Single Image) ===== */}
-      <section id="manfaat" className="py-20 bg-slate-50">
-        <div className="max-w-7xl mx-auto px-4 grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          <div className="relative w-full h-80 sm:h-96 rounded-2xl shadow-xl overflow-hidden">
-            <Image
-              src="/anambas-bg1.webp"
-              alt="Manfaat DWEP"
-              fill
-              className="object-cover"
-            />
-          </div>
-          <div>
-            <h2 className="text-3xl font-bold text-slate-800">
-              Dua Manfaat Sekaligus
-            </h2>
-            <p className="mt-4 text-slate-600 mb-6">
-              Keuntungan ekonomi dan kelestarian lingkungan Anambas.
-            </p>
-            <ul className="space-y-6">
-              <li className="flex items-start gap-4">
-                <div className="bg-teal-100 p-2 rounded-full">
-                  <CheckCircle className="w-6 h-6 text-teal-600" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-lg">Keuntungan Ekonomi</h4>
-                  <p className="text-slate-500">
-                    Saldo dapat ditarik kapan pun.
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-4">
-                <div className="bg-teal-100 p-2 rounded-full">
-                  <CheckCircle className="w-6 h-6 text-teal-600" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-lg">Menjaga Lingkungan</h4>
-                  <p className="text-slate-500">
-                    Mengurangi sampah di laut dan pesisir.
-                  </p>
-                </div>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </section>
-      {/* ===== FOOTER ===== */}
-      <footer className="bg-slate-800 text-white pt-20 pb-12">
-        <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-8">
-          <div>
-            <h1 className="text-xl font-extrabold mb-4">
-              Dashboard Bank Sampah Anambas
-            </h1>
-            <p className="text-slate-400 text-sm">
-              Gerakan bersama untuk Anambas yang lebih bersih.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-bold text-lg mb-4">Navigasi</h4>
-            <ul className="space-y-3 text-slate-300 text-sm">
-              <li>
-                <Link href="#cara-kerja" className="hover:text-teal-400">
-                  Cara Kerja
-                </Link>
-              </li>
-              <li>
-                <Link href="#manfaat" className="hover:text-teal-400">
-                  Manfaat
-                </Link>
-              </li>
-              <li>
-                <Link href="/auth/login" className="hover:text-teal-400">
-                  Login
-                </Link>
-              </li>
-            </ul>
-          </div>
-          <div>
-            <h4 className="font-bold text-lg mb-4">Kontak</h4>
-            <div className="space-y-2 text-slate-300 text-sm">
-              <p className="font-medium text-white">Alamat</p>
-              <p>Ruko Taman Duta Mas Blok T No. 10</p>
-              <p>Batam Centre, Batam, Indonesia 29163</p>
-              <p className="font-medium text-white mt-3">Email</p>
-              <a
-                href="mailto:connect@anambasfoundation.org"
-                className="hover:text-teal-400"
+                  {item.label}
+                </a>
+              ))}
+            </div>
+            <div className="pt-2 border-t border-slate-100">
+              <Link
+                href="/auth/login"
+                onClick={() => setIsMenuOpen(false)}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold"
               >
-                connect@anambasfoundation.org
-              </a>
-              <p className="font-medium text-white mt-3">Telepon</p>
-              <a href="tel:+628117047627" className="hover:text-teal-400">
-                +62 811-7047-627
-              </a>
+                <span>Masuk Dashboard</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             </div>
           </div>
+        )}
+      </header>
+
+      {/* ===== HERO SECTION (BERSIH, NATURAL & TERBACA JELAS) ===== */}
+      <section className="relative overflow-hidden border-b border-slate-200/80">
+        {/* Background Photo Natural */}
+        <div
+          className="absolute inset-0 bg-cover bg-center"
+          style={{ backgroundImage: `url('/anambas-bg4.jpg')` }}
+        />
+
+        {/* Scrim Gradien Seimbang: Foto tetap cerah & teks kiri tetap kontras */}
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-900/65 via-slate-900/35 to-transparent" />
+        <div className="absolute inset-0 bg-slate-900/15" />
+
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-28 lg:py-32">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-white/15 backdrop-blur-xs border border-white/25 text-xs font-medium text-white mb-5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Kabupaten Kepulauan Anambas
+            </span>
+
+            <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-white leading-[1.14] drop-shadow-sm">
+              Sistem Manajemen & Tabungan{" "}
+              <span className="text-emerald-300">Bank Sampah Anambas</span>
+            </h1>
+
+            <p className="mt-5 text-sm sm:text-base lg:text-lg text-white/95 max-w-xl leading-relaxed drop-shadow-xs">
+              Pantau setoran sampah terpilah, konversi saldo rupiah secara real-time, dan kelola operasional unit Bank Sampah di seluruh Kepulauan Anambas dalam satu platform digital.
+            </p>
+
+            {/* Primary & Secondary CTAs */}
+            <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <Link
+                href="/auth/login"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors shadow-sm"
+              >
+                <span>Mulai Menabung Sekarang</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+
+              <a
+                href="https://anambasfoundation.org/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg border border-white/40 bg-white/15 hover:bg-white/25 backdrop-blur-xs text-white text-sm font-medium transition-colors"
+              >
+                <span>Kenali Yayasan Kami</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+
+            {/* Clean Inline Highlights (Tanpa Kotak-Kotak Div Berat) */}
+            <div className="mt-10 pt-6 border-t border-white/25 flex flex-wrap items-center gap-x-7 gap-y-3 text-xs sm:text-[13px] font-medium text-white drop-shadow-xs">
+              <span className="inline-flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-emerald-300" />
+                Pencatatan Saldo Real-Time
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                Transparansi Harga Komoditas
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <Leaf className="w-4 h-4 text-emerald-300" />
+                Dampak Lingkungan Terukur
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== INISIATOR BAR ===== */}
+      <section className="border-b border-slate-200/80 bg-white py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <p className="text-xs font-medium uppercase tracking-wider text-slate-500 text-center sm:text-left">
+            Program Pengelolaan Sampah Berkelanjutan oleh Yayasan Anambas
+          </p>
+          <Image
+            src="/logos/yayasananambas.webp"
+            alt="Yayasan Anambas"
+            width={150}
+            height={48}
+            className="h-11 w-auto object-contain"
+          />
+        </div>
+      </section>
+
+      {/* ===== CARA KERJA ===== */}
+      <CaraKerja />
+
+      {/* ===== PROSEDUR DETAIL ===== */}
+      <ProsedurDetail />
+
+      {/* ===== KONTAK BANK SAMPAH ===== */}
+      <KontakBankSampah />
+
+      {/* ===== MANFAAT ===== */}
+      <section id="manfaat" className="py-20 sm:py-24 bg-white border-t border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <div className="lg:col-span-6">
+            <div className="relative w-full h-72 sm:h-96 rounded-xl border border-slate-200/80 overflow-hidden shadow-2xs">
+              <Image
+                src="/anambas-bg1.webp"
+                alt="Ekosistem Lingkungan Kepulauan Anambas"
+                fill
+                className="object-cover"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-6">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md border border-slate-200 bg-slate-50 text-xs font-medium text-slate-700 mb-3">
+                Nilai Tambah Program
+              </div>
+              <h2 className="text-2xl sm:text-4xl font-bold text-slate-900 tracking-tight">
+                Manfaat Ekonomi dan Kelestarian Pesisir
+              </h2>
+              <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
+                Setiap transaksi penyetoran sampah memberikan nilai ekonomi langsung bagi masyarakat sekaligus mencegah kebocoran sampah ke laut Anambas.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/60 flex items-start gap-3.5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200/80 flex items-center justify-center flex-shrink-0 text-emerald-600">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Tabungan Ekonomi Terukur
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    Saldo hasil penimbangan tercatat digital, transparan, dan dapat dicairkan kapan saja sesuai kebutuhan nasabah.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/60 flex items-start gap-3.5">
+                <div className="w-9 h-9 rounded-lg bg-sky-50 border border-sky-200/80 flex items-center justify-center flex-shrink-0 text-sky-600">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Perlindungan Ekosistem Laut
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    Memastikan sampah plastik, kertas, dan logam terkelola di unit daur ulang sehingga tidak mencemari perairan Kepulauan Anambas.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ===== FOOTER LIGHT SAAS ===== */}
+      <footer className="bg-slate-50 text-slate-600 border-t border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+          <div className="space-y-3">
+            <Image
+              src="/logos/yayasananambas.webp"
+              alt="Yayasan Anambas"
+              width={140}
+              height={46}
+              className="h-10 w-auto object-contain"
+            />
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Platform digital pengelolaan bank sampah dan tabungan daur ulang untuk Kabupaten Kepulauan Anambas.
+            </p>
+          </div>
+
           <div>
-            <h4 className="font-bold text-lg mb-4">Ikuti Kami</h4>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900 mb-3.5">
+              Navigasi
+            </h4>
+            <ul className="space-y-2.5 text-xs text-slate-600">
+              {navLinks.map((item) => (
+                <li key={item.id}>
+                  <a
+                    href={`#${item.id}`}
+                    onClick={(e) => handleSmoothScroll(e, item.id)}
+                    className="hover:text-emerald-600 transition-colors"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+              <li>
+                <Link href="/auth/login" className="hover:text-emerald-600 transition-colors">
+                  Masuk Dashboard
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900 mb-3.5">
+              Sekretariat & Kontak
+            </h4>
+            <div className="space-y-2 text-xs text-slate-600 leading-relaxed">
+              <p>Ruko Taman Duta Mas Blok T No. 10, Batam Centre, Batam 29163</p>
+              <p>
+                Email:{" "}
+                <a
+                  href="mailto:connect@anambasfoundation.org"
+                  className="text-slate-900 font-medium hover:text-emerald-600 transition-colors"
+                >
+                  connect@anambasfoundation.org
+                </a>
+              </p>
+              <p className="tabular-nums">
+                Telepon:{" "}
+                <a
+                  href="tel:+628117047627"
+                  className="text-slate-900 font-medium hover:text-emerald-600 transition-colors"
+                >
+                  +62 811-7047-627
+                </a>
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900 mb-3.5">
+              Kanal Resmi
+            </h4>
             <a
               href="https://www.instagram.com/anambasorg"
-              className="text-slate-300 hover:text-white"
               target="_blank"
               rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 text-xs font-medium text-slate-700 hover:text-slate-900 transition-colors shadow-2xs"
             >
-              <Instagram className="w-6 h-6" />
+              <Instagram className="w-4 h-4 text-emerald-600" />
+              <span>@anambasorg</span>
             </a>
           </div>
         </div>
-        <div className="mt-10 border-t border-slate-700 pt-6 text-center text-slate-400 text-sm">
-          © 2026 Parongpong x Anambas Foundation
+
+        <div className="border-t border-slate-200/80 bg-white py-5 px-4 sm:px-6">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <span>© 2026 Yayasan Anambas. All rights reserved.</span>
+            <span>Sistem Manajemen Bank Sampah Anambas</span>
+          </div>
         </div>
       </footer>
     </div>
