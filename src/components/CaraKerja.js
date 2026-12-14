@@ -48,10 +48,7 @@ export default function CaraKerja() {
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6">
         {/* Top-Left Editorial Header + CTA */}
         <div className="max-w-md">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-600 mb-3">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Alur Menabung Sampah
-          </div>
+       
 
           <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-[1.15]">
             Tiga langkah mudah ubah sampah jadi saldo

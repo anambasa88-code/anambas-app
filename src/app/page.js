@@ -151,10 +151,7 @@ export default function LandingPage() {
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-20 sm:py-28 lg:py-32">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-white/15 backdrop-blur-xs border border-white/25 text-xs font-medium text-white mb-5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              Kabupaten Kepulauan Anambas
-            </span>
+
 
             <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-white leading-[1.14] drop-shadow-sm">
               Sistem Manajemen & Tabungan{" "}
@@ -236,7 +233,7 @@ export default function LandingPage() {
           <div className="lg:col-span-6">
             <div className="relative w-full h-72 sm:h-96 rounded-xl border border-slate-200/80 overflow-hidden shadow-2xs">
               <Image
-                src="/anambas-bg1.webp"
+                src="/anambas-bg1.jpg"
                 alt="Ekosistem Lingkungan Kepulauan Anambas"
                 fill
                 className="object-cover"

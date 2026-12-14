@@ -89,7 +89,7 @@ export default function InputSetorPage() {
           ? cachedNasabahList
           : [];
         const targetNasabah = safeNasabahList.find(
-          (n) => Number(n.id_user) === Number(id)
+          (n) => Number(n.id_user) === Number(id),
         );
 
         toast.info("Menggunakan data cache offline");
@@ -159,23 +159,25 @@ export default function InputSetorPage() {
       }
       return result;
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       setCart([]);
       setCatatan("");
       setShowConfirmModal(false);
 
       if (result?.offlineQueued) {
         toast.success(
-          "Koneksi terputus. Transaksi masuk antrean offline dan akan disinkronkan otomatis."
+          "Koneksi terputus. Transaksi masuk antrean offline dan akan disinkronkan otomatis.",
         );
       } else {
         toast.success("Transaksi setoran berhasil disimpan!");
-        queryClient.invalidateQueries({ queryKey: ["nasabah-detail", id] });
-        queryClient.invalidateQueries({ queryKey: ["transaksi-setor"] });
+        await queryClient.invalidateQueries({
+          queryKey: ["petugas-detail-nasabah", String(id)],
+        });
       }
 
       router.push(`/dashboard/petugas/detail-nasabah/${id}`);
     },
+
     onError: (error) => {
       setShowConfirmModal(false);
       toast.error(error.message || "Terjadi kesalahan saat menyimpan setoran");
@@ -196,7 +198,9 @@ export default function InputSetorPage() {
 
   const getHargaByTipe = (tipe) => {
     if (!selectedBarang) return 0;
-    if (tipe === "SISTEM") return Number(selectedBarang.harga_aktif);
+    if (tipe === "SISTEM") {
+      return Number(selectedBarang.harga_pusat ?? selectedBarang.harga_aktif);
+    }
     if (tipe === "LOKAL") {
       return selectedBarang.harga_lokal
         ? Number(selectedBarang.harga_lokal)
@@ -232,7 +236,7 @@ export default function InputSetorPage() {
       const batasAtas = Number(selectedBarang.batas_atas || 0);
       if (hargaDeal < batasBawah || hargaDeal > batasAtas) {
         toast.error(
-          `Harga Rp${hargaDeal.toLocaleString("id-ID")} di luar rentang (Rp${batasBawah.toLocaleString("id-ID")} - Rp${batasAtas.toLocaleString("id-ID")})`
+          `Harga Rp${hargaDeal.toLocaleString("id-ID")} di luar rentang (Rp${batasBawah.toLocaleString("id-ID")} - Rp${batasAtas.toLocaleString("id-ID")})`,
         );
         return;
       }
@@ -287,7 +291,7 @@ export default function InputSetorPage() {
 
   const totalTransaksi = useMemo(
     () => cart.reduce((sum, item) => sum + Number(item.total_rp || 0), 0),
-    [cart]
+    [cart],
   );
 
   const filteredBarang = useMemo(() => {
@@ -347,7 +351,10 @@ export default function InputSetorPage() {
               <div className="h-3.5 w-40 bg-slate-200/70 dark:bg-slate-800 rounded-md animate-pulse mt-1" />
             ) : (
               <div className="flex items-center gap-1.5 text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-                <User size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <User
+                  size={12}
+                  className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                />
                 <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
                   {nasabah?.nama_lengkap || "Nasabah tidak ditemukan"}
                 </span>

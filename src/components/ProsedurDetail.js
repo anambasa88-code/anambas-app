@@ -116,10 +116,7 @@ export default function ProsedurDetail() {
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         {/* Clean Section Header */}
         <div className="max-w-2xl mb-10 sm:mb-12">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-600 mb-3">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Standar Operasional Prosedur
-          </div>
+         
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900">
             Rincian tahapan penyetoran & validasi
           </h2>

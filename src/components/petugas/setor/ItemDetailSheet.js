@@ -21,7 +21,9 @@ export default function ItemDetailSheet({
   const { tipe_harga, harga_manual, berat, tipe_setoran } = tempItem;
 
   const getHargaPreview = () => {
-    if (tipe_harga === "SISTEM") return Number(barang.harga_aktif) || 0;
+    if (tipe_harga === "SISTEM") {
+      return Number(barang.harga_pusat ?? barang.harga_aktif) || 0;
+    }
     if (tipe_harga === "LOKAL") {
       return barang.harga_lokal ? Number(barang.harga_lokal) : 0;
     }
@@ -36,7 +38,7 @@ export default function ItemDetailSheet({
     {
       key: "SISTEM",
       label: "Harga Sistem",
-      value: formatRp(barang.harga_aktif),
+      value: formatRp(barang.harga_pusat ?? barang.harga_aktif),
       available: true,
     },
     {

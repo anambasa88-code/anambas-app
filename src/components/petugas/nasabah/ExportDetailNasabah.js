@@ -1,6 +1,8 @@
 "use client";
 
 import { forwardRef, useImperativeHandle } from "react";
+import { formatWaktuWIB } from "@/utils/date-utils";
+
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import * as XLSX from "xlsx";
@@ -14,16 +16,7 @@ const ExportDetailNasabah = forwardRef(({ nasabah, data, filter }, ref) => {
     }).format(val || 0);
   };
 
-  const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    return new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-  };
+ 
 
   useImperativeHandle(ref, () => ({
     // === EXPORT EXCEL ===
@@ -43,7 +36,7 @@ const ExportDetailNasabah = forwardRef(({ nasabah, data, filter }, ref) => {
       data.forEach((item, idx) => {
         rows.push([
           idx + 1,
-          formatDate(item.waktu),
+          formatWaktuWIB(item.waktu),
           item.jenis,
           item.jenis === "SETOR" ? item.barang?.nama : "Penarikan Saldo",
           item.jenis === "SETOR" ? item.berat : "-",
@@ -79,7 +72,7 @@ const ExportDetailNasabah = forwardRef(({ nasabah, data, filter }, ref) => {
         startY: 55,
         head: [["Tanggal", "Jenis", "Detail", "Berat", "Total", "Catatan"]],
         body: data.map((item) => [
-          formatDate(item.waktu),
+          formatWaktuWIB(item.waktu),
           item.jenis,
           item.jenis === "SETOR" ? `${item.barang?.nama}\n(${item.barang?.tipe})` : "Tarik Saldo",
           item.jenis === "SETOR" ? `${item.berat} kg` : "-",

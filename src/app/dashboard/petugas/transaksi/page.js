@@ -138,11 +138,17 @@ export default function TransaksiPage() {
         Number(
           rawPagination?.total ??
             rawPagination?.totalData ??
+            json?.data?.total ?? // <-- Tambahkan ini (sesuai struktur { message: "OK", data: { data, total, page, limit } })
             json?.total ??
-            rawItems.length
+            rawItems.length,
         ) || 0;
       const limit =
-        Number(rawPagination?.limit ?? json?.limit ?? LIMIT) || LIMIT;
+        Number(
+          rawPagination?.limit ??
+            json?.data?.limit ?? // <-- Tambahkan ini juga
+            json?.limit ??
+            LIMIT,
+        ) || LIMIT;
 
       return {
         items: rawItems,
@@ -200,7 +206,7 @@ export default function TransaksiPage() {
       const msg = error?.message || "Terjadi kesalahan pada server.";
       if (msg.includes("prisma") || msg.includes("invocation")) {
         toast.error(
-          "Gagal memproses ke database. Format ID Transaksi tidak sesuai."
+          "Gagal memproses ke database. Format ID Transaksi tidak sesuai.",
         );
       } else {
         toast.error(msg);
@@ -270,7 +276,7 @@ export default function TransaksiPage() {
             ? Number(item?.total_rp || 0)
             : Number(item?.jumlah_tarik || 0),
       })),
-    [safeItems]
+    [safeItems],
   );
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -306,7 +312,8 @@ export default function TransaksiPage() {
               )}
             </div>
             <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Pantau seluruh catatan transaksi setor dan tarik saldo di unit Anda.
+              Pantau seluruh catatan transaksi setor dan tarik saldo di unit
+              Anda.
             </p>
           </div>
         </div>

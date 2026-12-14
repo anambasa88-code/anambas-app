@@ -45,7 +45,8 @@ export default function BarangRow({
 }) {
   if (!barang) return null;
 
-  const style = CATEGORY_STYLES[barang.kategori_utama] || CATEGORY_STYLES.LAINNYA;
+  const style =
+    CATEGORY_STYLES[barang.kategori_utama] || CATEGORY_STYLES.LAINNYA;
   const hasInCart = Number(cartWeight) > 0;
 
   return (
@@ -96,7 +97,7 @@ export default function BarangRow({
       {/* Harga Sistem & Harga Lokal */}
       <div className="text-right shrink-0 space-y-0.5 tabular-nums">
         <p className="text-[13px] font-bold text-slate-900 dark:text-white">
-          {formatRp(barang.harga_aktif)}
+          {formatRp(barang.harga_pusat ?? barang.harga_aktif)}
           <span className="text-[10px] font-normal text-slate-400 dark:text-slate-500 ml-0.5">
             /kg
           </span>

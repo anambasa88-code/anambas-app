@@ -75,12 +75,12 @@ export default function DetailTransaksiModal({
                 >
                   Rincian Setoran Sampah
                 </h2>
-                <span className="text-[11px] font-mono font-medium text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 px-2 py-0.5 rounded-md tabular-nums">
+                <span className="text-[11px] font-mono font-medium text-slate-500 dark:text-slate-400 tabular-nums">
                   #{transactionId}
                 </span>
                 {isBatal && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200/80 dark:border-red-900/60 bg-red-50/70 dark:bg-red-950/30 text-[10px] font-medium text-red-600 dark:text-red-400">
-                    <XCircle className="w-3 h-3" />
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                    <XCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
                     Dibatalkan
                   </span>
                 )}
@@ -101,7 +101,7 @@ export default function DetailTransaksiModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -117,8 +117,8 @@ export default function DetailTransaksiModal({
           </div>
 
           {transaction.metode_bayar && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-300 shrink-0">
-              <Wallet className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 shrink-0">
+              <Wallet className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
               {transaction.metode_bayar === "TABUNG"
                 ? "Masuk Tabungan"
                 : "Jual Langsung"}
@@ -140,18 +140,12 @@ export default function DetailTransaksiModal({
                 key={item?.id || idx}
                 className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
               >
-                <div className="flex items-start gap-3 min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${
-                      isCommunity
-                        ? "bg-emerald-50/70 border-emerald-200/80 text-emerald-600 dark:bg-emerald-950/30 dark:border-emerald-900/60 dark:text-emerald-400"
-                        : "bg-sky-50/70 border-sky-200/80 text-sky-600 dark:bg-sky-950/30 dark:border-sky-900/60 dark:text-sky-400"
-                    }`}
-                  >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shrink-0">
                     {isCommunity ? (
-                      <ArrowUpRight className="w-3.5 h-3.5" />
+                      <ArrowUpRight className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <Waves className="w-3.5 h-3.5" />
+                      <Waves className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                     )}
                   </div>
 
@@ -160,11 +154,14 @@ export default function DetailTransaksiModal({
                       <p className="text-[12px] font-semibold text-slate-800 dark:text-slate-100 truncate">
                         {item?.nama_barang_snapshot || "Sampah"}
                       </p>
+                      <span className="text-slate-300 dark:text-slate-700 text-[11px]">
+                        ·
+                      </span>
                       <span
-                        className={`px-1.5 py-0.2 rounded text-[10px] font-medium border ${
+                        className={`text-[11px] font-medium ${
                           isCommunity
-                            ? "bg-emerald-50/60 border-emerald-200/70 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-900/60 dark:text-emerald-400"
-                            : "bg-sky-50/60 border-sky-200/70 text-sky-700 dark:bg-sky-950/30 dark:border-sky-900/60 dark:text-sky-400"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-sky-600 dark:text-sky-400"
                         }`}
                       >
                         {isCommunity ? "Community" : "Ocean"}
@@ -195,7 +192,7 @@ export default function DetailTransaksiModal({
           <div className="flex items-center gap-4">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                <Scale className="w-3 h-3" />
+                <Scale className="w-3 h-3 text-slate-400" />
                 Total Berat
               </p>
               <p className="text-[13px] font-bold text-slate-800 dark:text-slate-100 tabular-nums mt-0.5">
@@ -227,7 +224,7 @@ export default function DetailTransaksiModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[12px] font-medium text-slate-700 dark:text-slate-200 shadow-2xs transition"
+            className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[12px] font-medium text-slate-700 dark:text-slate-200 shadow-2xs transition cursor-pointer"
           >
             Tutup
           </button>

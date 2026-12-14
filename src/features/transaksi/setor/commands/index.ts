@@ -70,9 +70,9 @@ export async function createSetoranBulk(
     );
   }
 
-  // 3. Batch barang, hitung total
+  // 3. Batch barang beserta harga lokal unit petugas, hitung total
   const uniqueIds = Array.from(new Set(items.map((i) => i.barang_id)));
-  const barangRows = await getBarangByIds(uniqueIds);
+  const barangRows = await getBarangByIds(uniqueIds, actor.bank_sampah_id);
   const barangMap = new Map(barangRows.map((b) => [b.id_barang, b]));
 
   type DetailRow = {
