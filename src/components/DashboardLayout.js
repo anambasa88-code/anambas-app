@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Sidebar, { MENU_BY_ROLE, ROLE_LABEL, formatUnitDisplay } from "./Sidebar";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { Menu, ChevronRight } from "lucide-react";
 
 const PROFILE_CACHE_KEY = "bs_profile_cache";
@@ -19,14 +20,22 @@ function getToken() {
 
 async function fetchUserProfile({ signal }) {
   const token = getToken();
-  if (!token) throw new Error("Token tidak ditemukan");
+  if (!token) {
+    const authErr = new Error("Token tidak ditemukan");
+    authErr.status = 401;
+    throw authErr;
+  }
 
   const res = await fetch("/api/users/profile", {
     headers: { Authorization: `Bearer ${token}` },
     signal,
   });
 
-  if (!res.ok) throw new Error("Gagal memuat profil pengguna");
+  if (!res.ok) {
+    const httpErr = new Error("Gagal memuat profil pengguna");
+    httpErr.status = res.status;
+    throw httpErr;
+  }
 
   const data = await res.json();
   const profileData = {
@@ -217,6 +226,9 @@ export default function DashboardLayout({ children, onProfileLoaded }) {
             className="h-6 w-auto max-w-[68px] object-contain shrink-0"
           />
         </div>
+
+        {/* Banner Status Jaringan Global (Muncul otomatis tanpa reload) */}
+        <NetworkStatusBanner />
 
         <main className="flex-1 overflow-x-auto">{children}</main>
       </div>

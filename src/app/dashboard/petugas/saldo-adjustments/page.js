@@ -14,6 +14,7 @@ import {
   FileSearch,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatWaktuWIB } from "@/utils/date-utils"; // sesuaikan path import
 
 const LIMIT = 10;
 
@@ -23,17 +24,6 @@ const formatRupiah = (value) =>
     currency: "IDR",
     minimumFractionDigits: 0,
   }).format(Number(value) || 0);
-
-const formatTanggal = (dateString) => {
-  if (!dateString) return "-";
-  return new Date(dateString).toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
 
 export default function RiwayatKoreksiPage() {
   const [searchInput, setSearchInput] = useState("");
@@ -311,7 +301,7 @@ export default function RiwayatKoreksiPage() {
                       </td>
 
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                        {formatTanggal(item.waktu)}
+                        {formatWaktuWIB(item.waktu)}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -457,3 +447,4 @@ export default function RiwayatKoreksiPage() {
     </div>
   );
 }
+

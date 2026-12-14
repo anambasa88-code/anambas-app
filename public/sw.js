@@ -1,75 +1,110 @@
-const CACHE_NAME = 'banksampah-v1'
+const CACHE_NAME = "banksampah-v2";
 
-const STATIC_ASSETS = [
-  '/',
-  '/offline.html',
-  '/manifest.json',
-  '/web-app-manifest-192x192.png',
-  '/web-app-manifest-512x512.png',
-  '/dashboard/petugas/dashboard',
-  '/dashboard/petugas/daftar-nasabah',
-  '/dashboard/nasabah/dashboard',
-]
+const CORE_ASSETS = [
+  "/offline.html",
+  "/manifest.json",
+  "/web-app-manifest-192x192.png",
+  "/web-app-manifest-512x512.png",
+];
 
-// Install — cache aset statis
-self.addEventListener('install', (event) => {
+// Install — pre-cache aset inti dengan aman (tidak menggagalkan seluruh SW jika 1 file terlambat)
+self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS)
-    })
-  )
-  self.skipWaiting()
-})
-
-// Activate — hapus cache lama
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        CORE_ASSETS.map((asset) =>
+          fetch(asset, { cache: "no-store" })
+            .then((res) => (res.ok ? cache.put(asset, res) : null))
+            .catch(() => null)
+        )
       )
     )
-  )
-  self.clients.claim()
-})
-//test
-// Fetch — strategi NetworkFirst
-// Fetch — strategi NetworkFirst dengan filter offline.html yang aman
-self.addEventListener('fetch', (event) => {
-  // Skip non-GET & API transaksi (wajib online)
-  if (event.request.method !== 'GET') return
-  if (event.request.url.includes('/api/transaksi')) return
+  );
+  self.skipWaiting();
+});
 
-  const url = new URL(event.request.url)
+// Activate — bersihkan seluruh cache versi lama secara otomatis
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
 
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+
+  // 1. Abaikan semua non-GET (POST, PUT, PATCH, DELETE, HEAD termasuk /ping.txt)
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  // 2. Abaikan cross-origin & seluruh endpoint /api/* maupun /ping.txt
+  // Data API wajib langsung ke server agar error jaringan akurat terdeteksi TanStack Query
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/ping.txt"
+  ) {
+    return;
+  }
+
+  // 3. Cache-First untuk aset statis hashed Next.js (/_next/static/*) & media lokal
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/logos/") ||
+    /\.(?:png|jpg|jpeg|webp|avif|svg|ico|woff2?)$/i.test(url.pathname)
+  ) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // 4. Network-First untuk navigasi halaman & rute Next.js lainnya
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((response) => {
-        // Simpan ke cache kalau berhasil
-        const clone = response.clone()
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, clone)
-        })
-        return response
+        // Hanya simpan ke cache jika respon valid (200 OK) dan bukan opaque/error
+        if (response.ok && response.type === "basic") {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+        }
+        return response;
       })
-      .catch(() => {
-        // Gagal (offline) → coba dari cache dulu
-        return caches.match(event.request).then((cached) => {
-          if (cached) return cached
+      .catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
 
-          // JIKA rute dinamis Next.js (bukan navigasi halaman utama luar), 
-          // JANGAN lempar ke offline.html agar logic offline di page.js tetap jalan 
-          if (url.pathname.includes('/dashboard/')) {
-            return Response.error() // Biarkan error normal ditangkap state page.js
+          // Rute dashboard tetap dibiarkan gagal alami agar state UI offline lokal bekerja
+          if (url.pathname.startsWith("/dashboard/")) {
+            return Response.error();
           }
 
-          // Navigasi halaman biasa baru lempar ke offline.html
-          if (event.request.mode === 'navigate') {
-            return caches.match('/offline.html')
+          // Navigasi halaman luar saat offline diarahkan ke halaman fallback
+          if (request.mode === "navigate") {
+            return caches.match("/offline.html").then((res) => res || Response.error());
           }
 
-          return Response.error()
+          return Response.error();
         })
-      })
-  )
-})
+      )
+  );
+});

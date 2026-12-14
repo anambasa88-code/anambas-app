@@ -1,7 +1,8 @@
 import { Toaster } from "sonner";
 import "./globals.css";
-import OfflineBanner from '@/components/OfflineBanner';
-import SyncInit from '@/components/SyncInit';
+import { NetworkProvider } from "@/context/NetworkContext";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
+import SyncInit from "@/components/SyncInit";
 
 export const metadata = {
   title: "Bank Sampah Digital Anambas",
@@ -22,30 +23,34 @@ export const metadata = {
     description: "Sistem Manajemen Bank Sampah Digital Kepulauan Anambas",
     type: "website",
   },
-}
+};
 
 export default function RootLayout({ children }) {
   return (
     <html lang="id">
       <head>
         <meta name="theme-color" content="#16a34a" />
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+        />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="BankSampah" />
       </head>
       <body className="min-h-screen bg-slate-50 dark:bg-slate-900 antialiased flex flex-col">
-        <SyncInit />
-        <OfflineBanner />
-        
-        <main className="flex-1 w-full isolation-auto">
-          {children}
-        </main>
+        <NetworkProvider>
+          <SyncInit />
+          <NetworkStatusBanner />
 
-        <Toaster richColors position="top-right" closeButton expand={false} />
-        <script dangerouslySetInnerHTML={{
-          __html: `
+          <main className="flex-1 w-full isolation-auto">{children}</main>
+
+          <Toaster richColors position="top-right" closeButton expand={false} />
+        </NetworkProvider>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
             if ('serviceWorker' in navigator) {
               window.addEventListener('load', function() {
                 navigator.serviceWorker.register('/sw.js')
@@ -53,9 +58,10 @@ export default function RootLayout({ children }) {
                   .catch(function(err) { console.log('SW failed:', err) })
               })
             }
-          `
-        }} />
+          `,
+          }}
+        />
       </body>
     </html>
-  )
+  );
 }

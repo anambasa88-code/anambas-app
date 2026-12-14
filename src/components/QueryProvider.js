@@ -1,12 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryCache,
+  MutationCache,
+} from "@tanstack/react-query";
+import { useNetwork } from "@/context/NetworkContext";
 
 export default function QueryProvider({ children }) {
+  const { reportNetworkSuccess, reportNetworkFailure } = useNetwork();
+
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        queryCache: new QueryCache({
+          onSuccess: () => reportNetworkSuccess(),
+          onError: (error) => {
+            // Hanya laporkan jika error jaringan (bukan error HTTP 400/401/403/404)
+            if (!error?.status) reportNetworkFailure();
+          },
+        }),
+        mutationCache: new MutationCache({
+          onSuccess: () => reportNetworkSuccess(),
+          onError: (error) => {
+            if (!error?.status) reportNetworkFailure();
+          },
+        }),
         defaultOptions: {
           queries: {
             // Optimal untuk Vercel Serverless + Supabase:
