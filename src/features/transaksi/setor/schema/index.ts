@@ -11,6 +11,8 @@ export const setorItemSchema = z.object({
 });
 
 export const createSetoranSchema = z.object({
+  client_tx_id: z.string().uuid().optional(),
+  waktu: z.string().datetime({ offset: true }).optional(),
   nasabah_id: z.coerce.number().int().positive(),
   items: z.array(setorItemSchema).min(1, "Tidak ada item sampah untuk disetor"),
   metode_bayar: z.enum(METODE_BAYAR_VALUES).default("TABUNG"),

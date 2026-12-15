@@ -9,12 +9,24 @@ export async function POST(request: Request) {
     const auth = await requireRole(request, ["PETUGAS"]);
     if ("error" in auth) return auth.error;
 
-    const input = createPenarikanSchema.parse(await request.json());
-    const data = await createPenarikan(input, auth.user);
+    const body = await request.json();
+    const headerKey = request.headers.get("X-Idempotency-Key")?.trim();
+
+    const input = createPenarikanSchema.parse({
+      ...body,
+      client_tx_id: headerKey || body.client_tx_id,
+    });
+
+    const result = await createPenarikan(input, auth.user);
 
     return NextResponse.json(
-      { message: "Penarikan berhasil", data },
-      { status: 201 },
+      {
+        message: result.is_duplicate
+          ? "Penarikan sudah tercatat sebelumnya"
+          : "Penarikan berhasil",
+        data: result.data,
+      },
+      { status: result.is_duplicate ? 200 : 201 },
     );
   } catch (e) {
     return handleError(e);

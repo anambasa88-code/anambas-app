@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,22 +20,29 @@ import {
   Receipt,
   Info,
 } from "lucide-react";
+import {
+  queueTransaction,
+  getMasterData,
+  STORE_NASABAH,
+} from "@/lib/offlineQueue";
+import { useNetwork } from "@/context/NetworkContext";
+import type { NasabahMaster, TarikPayload } from "@/types/transaksi";
 
 const MAX_TARIK = 999_999_999;
 
-const formatRp = (n) =>
+const formatRp = (n: number | string) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
   }).format(Number(n) || 0);
 
-const formatNum = (n) => new Intl.NumberFormat("id-ID").format(Number(n) || 0);
+const formatNum = (n: number | string) =>
+  new Intl.NumberFormat("id-ID").format(Number(n) || 0);
 
 function LoadingSkeleton() {
   return (
     <div className="p-5 md:p-6 w-full space-y-5 animate-pulse">
-      {/* Header Skeleton */}
       <div className="flex items-center justify-between">
         <div className="space-y-2">
           <div className="h-5 w-48 bg-slate-200 dark:bg-slate-800 rounded-md" />
@@ -44,7 +51,6 @@ function LoadingSkeleton() {
         <div className="h-9 w-24 bg-slate-200 dark:bg-slate-800 rounded-lg" />
       </div>
 
-      {/* Equal Height Grid Skeleton */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-5 flex flex-col gap-5">
           <div className="h-52 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-5" />
@@ -58,7 +64,13 @@ function LoadingSkeleton() {
   );
 }
 
-function ErrorState({ message, onBack }) {
+function ErrorState({
+  message,
+  onBack,
+}: {
+  message?: string;
+  onBack: () => void;
+}) {
   return (
     <div className="p-5 md:p-6 w-full">
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-10 text-center max-w-md mx-auto mt-10">
@@ -86,9 +98,18 @@ function ErrorState({ message, onBack }) {
 }
 
 export default function TarikNasabahPage() {
-  const { id } = useParams();
+  const params = useParams();
+  const id = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  const {
+    isOffline,
+    isDegraded,
+    canMutateOnline,
+    reportNetworkSuccess,
+    reportNetworkFailure,
+  } = useNetwork();
 
   const [displayJumlah, setDisplayJumlah] = useState("");
   const [formData, setFormData] = useState({
@@ -96,95 +117,163 @@ export default function TarikNasabahPage() {
     catatan_tarik: "",
   });
   const [showConfirm, setShowConfirm] = useState(false);
-  const [confirmData, setConfirmData] = useState(null);
-  const [isOffline, setIsOffline] = useState(false);
+  const [confirmData, setConfirmData] = useState<{
+    nasabah_name: string;
+    saldo_nasabah: number;
+    jumlah_tarik: number;
+    catatan_tarik: string;
+  } | null>(null);
 
-  // Deteksi status koneksi jaringan (Wajib Online untuk transaksi tarik tunai)
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    setIsOffline(!navigator.onLine);
-
-    const handleOnline = () => setIsOffline(false);
-    const handleOffline = () => setIsOffline(true);
-
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-
-  // Fetch Detail Nasabah dengan TanStack Query + AbortSignal
+  // TanStack Query offlineFirst + fallback ke cache IndexedDB STORE_NASABAH saat sinyal terputus
   const {
     data: nasabah,
     isLoading,
     isError,
     error,
   } = useQuery({
-    queryKey: ["petugas-detail-nasabah", id],
+    queryKey: ["petugas-detail-nasabah", id, isOffline],
     enabled: Boolean(id),
+    networkMode: "offlineFirst",
+    staleTime: 1000 * 60 * 2,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
-      const token = localStorage.getItem("bs_token");
-      const res = await fetch(`/api/users/petugas/detail-nasabah/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal,
-      });
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Gagal memuat data nasabah");
-      }
-      const d = result.nasabah;
-      if (!d) {
-        throw new Error("Data nasabah tidak ditemukan");
-      }
-      return {
-        nama: d.nama_lengkap || d.nickname || "Tanpa Nama",
-        nik: d.nik || "-",
-        saldo: Number(d.total_saldo || 0),
+      if (!id) throw new Error("ID nasabah tidak valid");
+
+      const readOfflineNasabah = async () => {
+        const cachedList = await getMasterData<NasabahMaster>(STORE_NASABAH);
+        const found = (Array.isArray(cachedList) ? cachedList : []).find(
+          (n) => Number(n.id_user) === Number(id),
+        );
+        if (!found) {
+          throw new Error(
+            "Data nasabah belum tersedia di cache offline. Hubungkan ke internet terlebih dahulu.",
+          );
+        }
+        return {
+          nama: found.nama_lengkap || found.nickname || "Tanpa Nama",
+          nik: found.nik || "-",
+          saldo: Number(found.total_saldo || 0),
+          isFromOfflineCache: true,
+        };
       };
+
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        return readOfflineNasabah();
+      }
+
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
+      const start = performance.now();
+
+      try {
+        const res = await fetch(`/api/users/petugas/detail-nasabah/${id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        });
+        const result = await res.json();
+        if (!res.ok) {
+          throw new Error(result.error || "Gagal memuat data nasabah");
+        }
+        const d = result.nasabah as NasabahMaster | undefined;
+        if (!d) {
+          throw new Error("Data nasabah tidak ditemukan");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        return {
+          nama: d.nama_lengkap || d.nickname || "Tanpa Nama",
+          nik: d.nik || "-",
+          saldo: Number(d.total_saldo || 0),
+          isFromOfflineCache: false,
+        };
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        reportNetworkFailure();
+        return readOfflineNasabah();
+      }
     },
   });
 
-  // Mutasi Penarikan Saldo (Anti Double-Submit & Auto Cache Invalidation)
+  // Mutasi Penarikan: Idempotency UUID v4 + dukungan antrean offline (TARIK)
   const tarikMutation = useMutation({
-    mutationFn: async (payload) => {
-      const token = localStorage.getItem("bs_token");
-      const res = await fetch("/api/transaksi/tarik", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Gagal memproses penarikan saldo");
+    networkMode: "offlineFirst",
+    mutationFn: async (payload: TarikPayload) => {
+      const localId = crypto.randomUUID();
+
+      if (!canMutateOnline) {
+        await queueTransaction(payload, "TARIK", localId);
+        return { offlineQueued: true };
       }
-      return result;
+
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
+      const start = performance.now();
+
+      try {
+        const res = await fetch("/api/transaksi/tarik", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            "X-Idempotency-Key": localId,
+          },
+          body: JSON.stringify(payload),
+        });
+        const result = await res.json();
+        if (!res.ok) {
+          // Error validasi (misal saldo kurang di server) jangan masuk antrean offline
+          if (res.status >= 400 && res.status < 500) {
+            throw new Error(
+              result.error || "Gagal memproses penarikan saldo",
+            );
+          }
+          throw new Error(result.error || "Server error");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        return { offlineQueued: false, data: result };
+      } catch (err) {
+        if (err instanceof TypeError) {
+          reportNetworkFailure();
+          await queueTransaction(payload, "TARIK", localId);
+          return { offlineQueued: true };
+        }
+        throw err;
+      }
     },
-    onSuccess: () => {
-      toast.success("Penarikan saldo nasabah berhasil dicatat");
+    onSuccess: async (result) => {
       setShowConfirm(false);
       setFormData({ jumlah_tarik: 0, catatan_tarik: "" });
       setDisplayJumlah("");
-      queryClient.invalidateQueries({
-        queryKey: ["petugas-detail-nasabah", id],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["petugas-nasabah"],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["transaksi-riwayat"],
-      });
+
+      if (result?.offlineQueued) {
+        toast.success(
+          "Penarikan masuk antrean offline dan akan disinkronkan otomatis saat sinyal stabil.",
+        );
+      } else {
+        toast.success("Penarikan saldo nasabah berhasil dicatat");
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["petugas-detail-nasabah", id],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["petugas-nasabah"],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["transaksi-riwayat"],
+          }),
+        ]);
+      }
+
+      router.push(`/dashboard/petugas/detail-nasabah/${id}`);
     },
-    onError: (err) => {
+    onError: (err: Error) => {
+      setShowConfirm(false);
       toast.error(err.message || "Terjadi kesalahan saat memproses penarikan");
     },
   });
 
-  const handleJumlahChange = (e) => {
+  const handleJumlahChange = (e: ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/[^0-9]/g, "");
     if (!raw) {
       setDisplayJumlah("");
@@ -192,7 +281,7 @@ export default function TarikNasabahPage() {
       return;
     }
 
-    // Cegah input melebihi 9 digit / Rp 999.999.999
+    // Batasi maksimal 9 digit (Rp 999.999.999) agar aman dari overflow numerik
     const limitedRaw = raw.slice(0, 9);
     const numericValue = Math.min(parseInt(limitedRaw, 10) || 0, MAX_TARIK);
 
@@ -200,19 +289,15 @@ export default function TarikNasabahPage() {
     setFormData((prev) => ({ ...prev, jumlah_tarik: numericValue }));
   };
 
-  const handleSelectPreset = (nominal) => {
+  const handleSelectPreset = (nominal: number) => {
     setDisplayJumlah(formatNum(nominal));
     setFormData((prev) => ({ ...prev, jumlah_tarik: nominal }));
   };
 
-  const handleOpenConfirm = (e) => {
+  const handleOpenConfirm = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (isOffline) {
-      toast.error(
-        "Koneksi terputus. Penarikan saldo wajib dalam kondisi online.",
-      );
-      return;
-    }
+    if (!nasabah) return;
+
     if (formData.jumlah_tarik <= 0) {
       toast.error("Masukkan nominal penarikan yang valid");
       return;
@@ -232,17 +317,23 @@ export default function TarikNasabahPage() {
   };
 
   const handleConfirmTarik = () => {
-    if (tarikMutation.isPending) return;
+    if (tarikMutation.isPending || !id) return;
     tarikMutation.mutate({
       nasabah_id: parseInt(id, 10),
       jumlah_tarik: formData.jumlah_tarik,
       catatan_tarik: formData.catatan_tarik.trim(),
+      waktu: new Date().toISOString(),
     });
   };
 
   if (isLoading) return <LoadingSkeleton />;
   if (isError || !nasabah) {
-    return <ErrorState message={error?.message} onBack={() => router.back()} />;
+    return (
+      <ErrorState
+        message={(error as Error)?.message}
+        onBack={() => router.back()}
+      />
+    );
   }
 
   const saldoAkhir = Math.max(0, nasabah.saldo - formData.jumlah_tarik);
@@ -254,7 +345,6 @@ export default function TarikNasabahPage() {
 
   return (
     <div className="p-5 md:p-6 w-full space-y-5">
-      {/* ── Page Header ── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5">
@@ -263,21 +353,26 @@ export default function TarikNasabahPage() {
             </h1>
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
-                isOffline
-                  ? "bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-400"
+                !canMutateOnline
+                  ? "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-700 dark:text-amber-400"
                   : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-400"
               }`}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  isOffline ? "bg-red-500" : "bg-emerald-500"
+                  !canMutateOnline ? "bg-amber-500" : "bg-emerald-500"
                 }`}
               />
-              {isOffline ? "Offline" : "Server Terhubung"}
+              {isOffline
+                ? "Mode Offline (Antrean)"
+                : isDegraded
+                  ? "Sinyal Lambat (Antrean)"
+                  : "Server Terhubung"}
             </span>
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Pencairan saldo tabungan sampah tunai dengan validasi kas real-time
+            Pencairan saldo tabungan sampah tunai dengan pencatatan audit waktu
+            aktual
           </p>
         </div>
 
@@ -291,28 +386,27 @@ export default function TarikNasabahPage() {
         </button>
       </div>
 
-      {/* ── Offline Alert Banner ── */}
-      {isOffline && (
-        <div className="bg-red-50/80 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/60 rounded-xl p-4 flex items-start gap-3">
-          <WifiOff className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+      {!canMutateOnline && (
+        <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/60 rounded-xl p-4 flex items-start gap-3">
+          <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
-            <p className="text-[13px] font-semibold text-red-800 dark:text-red-300">
-              Koneksi Internet Terputus
+            <p className="text-[13px] font-semibold text-amber-800 dark:text-amber-300">
+              {isOffline
+                ? "Perangkat Sedang Offline"
+                : "Koneksi Internet Tidak Stabil"}
             </p>
-            <p className="text-[12px] text-red-600 dark:text-red-400 mt-0.5">
-              Transaksi penarikan saldo memerlukan sinkronisasi server langsung
-              untuk mencegah selisih kas. Hubungkan perangkat ke internet untuk
-              melanjutkan.
+            <p className="text-[12px] text-amber-700 dark:text-amber-400 mt-0.5">
+              Transaksi penarikan tetap dapat dicatat dan akan disimpan ke
+              antrean lokal perangkat untuk disinkronkan otomatis saat koneksi
+              kembali stabil. Pastikan saldo mengacu pada catatan terakhir yang
+              valid.
             </p>
           </div>
         </div>
       )}
 
-      {/* ── Main Equal-Height Grid ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column: Profil Nasabah & Ringkasan (Full Stretched Height) */}
         <div className="lg:col-span-5 flex flex-col gap-5">
-          {/* Card Informasi Nasabah */}
           <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -320,7 +414,7 @@ export default function TarikNasabahPage() {
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 text-[11px] font-medium">
                 <ShieldCheck className="w-3 h-3" />
-                Terverifikasi
+                {nasabah.isFromOfflineCache ? "Cache Lokal" : "Terverifikasi"}
               </span>
             </div>
 
@@ -338,7 +432,6 @@ export default function TarikNasabahPage() {
               </div>
             </div>
 
-            {/* Saldo Aktif Box */}
             <div className="rounded-lg border border-sky-200/70 dark:border-sky-900/50 bg-sky-50/50 dark:bg-sky-950/20 p-3.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-700 dark:text-sky-400">
@@ -355,7 +448,6 @@ export default function TarikNasabahPage() {
             </div>
           </div>
 
-          {/* Card Ringkasan Kalkulasi (flex-1 agar sejajar dengan tinggi form kanan) */}
           <div className="flex-1 flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-4">
             <div className="space-y-3.5">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -402,7 +494,6 @@ export default function TarikNasabahPage() {
               </div>
             </div>
 
-            {/* Info Catatan Kas */}
             <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 p-3 flex items-start gap-2">
               <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -413,7 +504,6 @@ export default function TarikNasabahPage() {
           </div>
         </div>
 
-        {/* Right Column: Form Input Penarikan */}
         <form
           onSubmit={handleOpenConfirm}
           className="lg:col-span-7 flex flex-col justify-between bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl shadow-2xs p-4 md:p-5 space-y-5"
@@ -429,7 +519,7 @@ export default function TarikNasabahPage() {
               {nasabah.saldo > 0 && (
                 <button
                   type="button"
-                  disabled={isOffline || tarikMutation.isPending}
+                  disabled={tarikMutation.isPending}
                   onClick={() => handleSelectPreset(nasabah.saldo)}
                   className="px-2.5 py-1 rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 text-[11px] font-medium hover:bg-emerald-100/70 dark:hover:bg-emerald-950/60 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
@@ -438,7 +528,6 @@ export default function TarikNasabahPage() {
               )}
             </div>
 
-            {/* Input Nominal */}
             <div className="space-y-2">
               <label
                 htmlFor="nominal-tarik"
@@ -465,7 +554,7 @@ export default function TarikNasabahPage() {
                   inputMode="numeric"
                   maxLength={11}
                   required
-                  disabled={isOffline || tarikMutation.isPending}
+                  disabled={tarikMutation.isPending}
                   value={displayJumlah}
                   onChange={handleJumlahChange}
                   placeholder="0"
@@ -473,7 +562,6 @@ export default function TarikNasabahPage() {
                 />
               </div>
 
-              {/* Validation Feedback */}
               <div className="min-h-[20px]">
                 {isOverLimit ? (
                   <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-red-600 dark:text-red-400 tabular-nums">
@@ -496,7 +584,6 @@ export default function TarikNasabahPage() {
               </div>
             </div>
 
-            {/* Quick Amount Chips */}
             <div className="space-y-2">
               <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 Nominal Cepat
@@ -505,9 +592,7 @@ export default function TarikNasabahPage() {
                 {quickNominals.map((nominal) => {
                   const isSelected = formData.jumlah_tarik === nominal;
                   const isDisabled =
-                    isOffline ||
-                    tarikMutation.isPending ||
-                    nominal > nasabah.saldo;
+                    tarikMutation.isPending || nominal > nasabah.saldo;
 
                   return (
                     <button
@@ -528,7 +613,6 @@ export default function TarikNasabahPage() {
               </div>
             </div>
 
-            {/* Catatan Transaksi */}
             <div className="space-y-2">
               <label
                 htmlFor="catatan-tarik"
@@ -544,7 +628,7 @@ export default function TarikNasabahPage() {
                 id="catatan-tarik"
                 rows={3}
                 maxLength={200}
-                disabled={isOffline || tarikMutation.isPending}
+                disabled={tarikMutation.isPending}
                 value={formData.catatan_tarik}
                 onChange={(e) =>
                   setFormData((prev) => ({
@@ -558,7 +642,6 @@ export default function TarikNasabahPage() {
             </div>
           </div>
 
-          {/* Action Footer (Selalu rata bawah) */}
           <div className="pt-3.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
             <button
               type="button"
@@ -570,7 +653,7 @@ export default function TarikNasabahPage() {
             </button>
             <button
               type="submit"
-              disabled={!isValid || isOffline || tarikMutation.isPending}
+              disabled={!isValid || tarikMutation.isPending}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium transition-colors shadow-2xs disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:border-slate-200 dark:disabled:border-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed"
             >
               {tarikMutation.isPending ? (
@@ -581,7 +664,9 @@ export default function TarikNasabahPage() {
               ) : (
                 <>
                   <ArrowDownCircle className="w-3.5 h-3.5" />
-                  Konfirmasi Penarikan
+                  {canMutateOnline
+                    ? "Konfirmasi Penarikan"
+                    : "Simpan ke Antrean Offline"}
                 </>
               )}
             </button>
@@ -589,7 +674,6 @@ export default function TarikNasabahPage() {
         </form>
       </div>
 
-      {/* Modal Konfirmasi */}
       <ConfirmTarikModal
         isOpen={showConfirm}
         onClose={() => {

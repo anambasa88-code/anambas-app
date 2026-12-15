@@ -1,6 +1,6 @@
 import { db } from "@/db";
 import { users, transaksiSetor, detailSetor } from "@/db/schema";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { recordLog } from "@/features/platform/log/commands";
 import { TIPE_SETORAN_VALUES } from "@/db/enums";
@@ -8,6 +8,8 @@ import type { CreateSetoranInput, CancelSetoranInput } from "../schema";
 import { getBarangByIds, resolveHargaFinal } from "../queries";
 
 type TipeSetoran = (typeof TIPE_SETORAN_VALUES)[number];
+
+const OFFLINE_THRESHOLD_MS = 2 * 60 * 1000;
 
 function genId(prefix: string) {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, "");
@@ -20,8 +22,32 @@ export async function createSetoranBulk(
   actor: { id_user: number; peran: string; bank_sampah_id: number | null },
 ) {
   const { nasabah_id, items, metode_bayar, catatan_petugas } = input;
+  const clientTxId = input.client_tx_id ?? crypto.randomUUID();
+  const serverNow = new Date();
+  const waktuTx = input.waktu ? new Date(input.waktu) : serverNow;
+  const isOfflineSync =
+    Boolean(input.waktu) &&
+    serverNow.getTime() - waktuTx.getTime() > OFFLINE_THRESHOLD_MS;
 
-  // 1. Validasi nasabah (read-only, di luar transaksi)
+  // 1. Fast-path idempotency check
+  const [existing] = await db
+    .select()
+    .from(transaksiSetor)
+    .where(eq(transaksiSetor.client_tx_id, clientTxId))
+    .limit(1);
+
+  if (existing) {
+    return {
+      is_duplicate: true,
+      data: {
+        id_setor: existing.id_setor,
+        total_rp: Number(existing.total_rp),
+        transaksi: existing,
+      },
+    };
+  }
+
+  // 2. Validasi nasabah
   const [nasabah] = await db
     .select({
       bank_sampah_id: users.bank_sampah_id,
@@ -41,34 +67,6 @@ export async function createSetoranBulk(
     nasabah.bank_sampah_id !== actor.bank_sampah_id
   )
     throw new ForbiddenError("Akses ditolak: Nasabah di luar unit kerja Anda");
-
-  // 2. Anti double-submit (5 detik, bandingkan jumlah item)
-  const fiveSecondsAgo = new Date(Date.now() - 5000);
-  const recent = await db
-    .select({
-      id_setor: transaksiSetor.id_setor,
-      detail_count: sql<number>`(
-        select count(*) from ${detailSetor}
-        where ${detailSetor.setor_id} = ${transaksiSetor.id_setor}
-      )`,
-    })
-    .from(transaksiSetor)
-    .where(
-      and(
-        eq(transaksiSetor.nasabah_id, nasabah_id),
-        eq(transaksiSetor.petugas_id, actor.id_user),
-        gte(transaksiSetor.waktu, fiveSecondsAgo),
-      ),
-    )
-    .limit(1);
-
-  if (recent.length > 0 && Number(recent[0].detail_count) === items.length) {
-    throw new AppError(
-      "Transaksi sedang diproses atau terdeteksi klik ganda. Mohon tunggu beberapa saat.",
-      409,
-      "DOUBLE_SUBMIT",
-    );
-  }
 
   // 3. Batch barang beserta harga lokal unit petugas, hitung total
   const uniqueIds = Array.from(new Set(items.map((i) => i.barang_id)));
@@ -109,22 +107,46 @@ export async function createSetoranBulk(
     });
   }
 
-  // 4. Transaksi DB (tanpa log)
-  const result = await db.transaction(async (tx) => {
+  // 4. Transaksi DB idempoten
+  const txResult = await db.transaction(async (tx) => {
     const id_setor = genId("STR");
 
-    const [header] = await tx
+    const inserted = await tx
       .insert(transaksiSetor)
       .values({
         id_setor,
+        client_tx_id: clientTxId,
         nasabah_id,
         petugas_id: actor.id_user,
         tipe_setoran: items[0].tipe_setoran,
         metode_bayar,
         total_rp: String(grandTotal),
         catatan_petugas: catatan_petugas ?? "",
+        waktu: waktuTx,
+        synced_at: serverNow,
+        is_offline_sync: isOfflineSync,
       })
+      .onConflictDoNothing({ target: transaksiSetor.client_tx_id })
       .returning();
+
+    if (inserted.length === 0) {
+      const [conflictRow] = await tx
+        .select()
+        .from(transaksiSetor)
+        .where(eq(transaksiSetor.client_tx_id, clientTxId))
+        .limit(1);
+
+      return {
+        is_duplicate: true,
+        data: {
+          id_setor: conflictRow.id_setor,
+          total_rp: Number(conflictRow.total_rp),
+          transaksi: conflictRow,
+        },
+      };
+    }
+
+    const header = inserted[0];
 
     await tx.insert(detailSetor).values(
       detailRows.map((d) => ({
@@ -147,18 +169,28 @@ export async function createSetoranBulk(
         .where(eq(users.id_user, nasabah_id));
     }
 
-    return { id_setor, total_rp: grandTotal, transaksi: header };
+    return {
+      is_duplicate: false,
+      data: { id_setor, total_rp: grandTotal, transaksi: header },
+    };
   });
 
-  // 5. Log setelah commit
-  await recordLog(
-    actor.id_user,
-    "SETOR_SAMPAH_BULK",
-    `Setoran ${items.length} item oleh nasabah ${nasabah_id}, Total: Rp${result.total_rp}`,
-    { id_setor: result.id_setor, items_count: items.length },
-  );
+  // 5. Log setelah commit (hanya untuk transaksi baru)
+  if (!txResult.is_duplicate) {
+    await recordLog(
+      actor.id_user,
+      "SETOR_SAMPAH_BULK",
+      `Setoran ${items.length} item oleh nasabah ${nasabah_id}, Total: Rp${txResult.data.total_rp}${isOfflineSync ? " [OFFLINE SYNC]" : ""}`,
+      {
+        id_setor: txResult.data.id_setor,
+        client_tx_id: clientTxId,
+        items_count: items.length,
+        is_offline_sync: isOfflineSync,
+      },
+    );
+  }
 
-  return result;
+  return txResult;
 }
 
 export async function cancelSetoran(
@@ -209,7 +241,6 @@ export async function cancelSetoran(
   const isTabung = trx.metode_bayar === "TABUNG";
 
   const updated = await db.transaction(async (tx) => {
-    // Lock baris transaksi, cek ulang is_cancelled
     const [locked] = await tx
       .select({ is_cancelled: transaksiSetor.is_cancelled })
       .from(transaksiSetor)
@@ -225,7 +256,6 @@ export async function cancelSetoran(
       );
 
     if (isTabung) {
-      // Lock baris nasabah, cek saldo cukup untuk dikurangi
       const [nasabahRow] = await tx
         .select({ total_saldo: users.total_saldo })
         .from(users)

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -8,18 +9,50 @@ import {
   XCircle,
   LockKeyhole,
   ArrowUpRight,
+  TrendingUp,
+  TrendingDown,
+  CloudCheck,
 } from "lucide-react";
-import { formatWaktuWIB } from "@/utils/date-utils";
 
-const JenisMetodeCell = ({ jenis, metode, isBatal }) => {
+import type { TransaksiItem } from "@/types/transaksi";
+import { formatWaktuWIB, parseDbDate } from "@/utils/date-utils";
+
+interface TransaksiPagination {
+  total?: number;
+  limit?: number;
+  page?: number;
+  totalPages?: number;
+}
+
+interface TransaksiTableProps {
+  data?: TransaksiItem[];
+  loading: boolean;
+  isFetching?: boolean;
+  page?: number;
+  pagination?: TransaksiPagination;
+  onPageChange?: Dispatch<SetStateAction<number>>;
+  onOpenModal?: (transaksi: TransaksiItem) => void;
+  onCancelTransaksi?: (transaksi: TransaksiItem) => void;
+  formatRupiah: (amount: number | string | null | undefined) => string;
+}
+
+function JenisMetodeCell({
+  jenis,
+  metode,
+  isBatal,
+}: {
+  jenis: string;
+  metode?: string | null;
+  isBatal: boolean;
+}) {
   if (isBatal) {
     return (
-      <div className="flex flex-col items-start gap-0.5">
+      <div className="flex flex-col items-end gap-0.5">
         <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-red-600 dark:text-red-400">
-          <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
-          Dibatalkan
+          <XCircle className="w-3.5 h-3.5 text-red-500 dark:text-red-400 shrink-0" />
+          <span>Dibatalkan</span>
         </span>
-        <span className="text-[11px] text-slate-400 pl-3">
+        <span className="text-[11px] text-slate-400">
           {jenis === "SETOR" ? "Setor" : "Tarik"}
         </span>
       </div>
@@ -29,7 +62,7 @@ const JenisMetodeCell = ({ jenis, metode, isBatal }) => {
   const isSetor = jenis === "SETOR";
 
   return (
-    <div className="flex flex-col items-start gap-0.5">
+    <div className="flex flex-col items-end gap-0.5">
       <span
         className={`inline-flex items-center gap-1.5 text-[12px] font-medium ${
           isSetor
@@ -37,24 +70,24 @@ const JenisMetodeCell = ({ jenis, metode, isBatal }) => {
             : "text-amber-600 dark:text-amber-400"
         }`}
       >
-        <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-            isSetor ? "bg-emerald-500" : "bg-amber-500"
-          }`}
-        />
-        {isSetor ? "Setor" : "Tarik"}
+        {isSetor ? (
+          <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+        ) : (
+          <TrendingDown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+        )}
+        <span>{isSetor ? "Setor" : "Tarik"}</span>
       </span>
 
       {isSetor && metode && (
-        <span className="text-[11px] text-slate-500 dark:text-slate-400 pl-3">
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">
           {metode === "TABUNG" ? "Tabung" : "Jual Langsung"}
         </span>
       )}
     </div>
   );
-};
+}
 
-function TableSkeleton({ rows = 6 }) {
+function TableSkeleton({ rows = 6 }: { rows?: number }) {
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
       <div className="overflow-x-auto">
@@ -63,11 +96,11 @@ function TableSkeleton({ rows = 6 }) {
             <tr className="bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800">
               {[
                 "ID",
-                "Tipe",
+                "Waktu & Petugas",
                 "Nasabah",
                 "Rincian & Catatan",
                 "Nominal",
-                "Waktu & Petugas",
+                "Tipe",
                 "Aksi",
               ].map((h, i) => (
                 <th
@@ -89,8 +122,8 @@ function TableSkeleton({ rows = 6 }) {
                   <div className="h-2.5 w-8 rounded bg-slate-100 dark:bg-slate-800/60" />
                 </td>
                 <td className="px-3.5 py-3 space-y-1">
-                  <div className="h-3.5 w-14 rounded bg-slate-200/70 dark:bg-slate-800" />
-                  <div className="h-2.5 w-16 rounded bg-slate-100 dark:bg-slate-800/60" />
+                  <div className="h-3 w-28 rounded bg-slate-200/70 dark:bg-slate-800" />
+                  <div className="h-2.5 w-24 rounded bg-slate-100 dark:bg-slate-800/60" />
                 </td>
                 <td className="px-3.5 py-3 space-y-1">
                   <div className="h-3.5 w-28 rounded bg-slate-200/70 dark:bg-slate-800" />
@@ -104,7 +137,7 @@ function TableSkeleton({ rows = 6 }) {
                   <div className="h-4 w-24 rounded bg-slate-200/70 dark:bg-slate-800 ml-auto" />
                 </td>
                 <td className="px-3.5 py-3 space-y-1">
-                  <div className="h-3 w-24 rounded bg-slate-200/70 dark:bg-slate-800 ml-auto" />
+                  <div className="h-3.5 w-14 rounded bg-slate-200/70 dark:bg-slate-800 ml-auto" />
                   <div className="h-2.5 w-16 rounded bg-slate-100 dark:bg-slate-800/60 ml-auto" />
                 </td>
                 <td className="px-3.5 py-3">
@@ -129,7 +162,9 @@ export default function TransaksiTable({
   onOpenModal,
   onCancelTransaksi,
   formatRupiah,
-}) {
+}: TransaksiTableProps) {
+  const [expandedPetugasKey, setExpandedPetugasKey] = useState<string | number | null>(null);
+
   const safeData = Array.isArray(data) ? data : [];
   const limit = Number(pagination?.limit) || 10;
   const total = Number(pagination?.total) || 0;
@@ -171,8 +206,8 @@ export default function TransaksiTable({
               <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap w-[90px]">
                 ID
               </th>
-              <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap w-[115px]">
-                Tipe
+              <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                Waktu & Petugas
               </th>
               <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap">
                 Nasabah
@@ -183,8 +218,8 @@ export default function TransaksiTable({
               <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">
                 Nominal
               </th>
-              <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap text-right">
-                Waktu & Petugas
+              <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap text-right w-[125px]">
+                Tipe
               </th>
               <th className="px-3.5 py-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider whitespace-nowrap text-right w-[90px]">
                 Aksi
@@ -203,6 +238,11 @@ export default function TransaksiTable({
               const nasabahId =
                 t.nasabah?.id_user || t.nasabah_id || t.id_nasabah || t.id_user;
 
+              const namaPetugas = t.petugas?.nama_lengkap || "-";
+              const isPetugasExpanded = expandedPetugasKey === rowKey;
+              const parsedWaktu = parseDbDate(t.waktu);
+              const isOfflineSynced = Boolean(t.is_offline_sync);
+
               return (
                 <tr
                   key={rowKey}
@@ -220,13 +260,46 @@ export default function TransaksiTable({
                     </div>
                   </td>
 
-                  {/* 2. Tipe & Metode */}
-                  <td className="px-3.5 py-3 align-middle whitespace-nowrap">
-                    <JenisMetodeCell
-                      jenis={t.jenis}
-                      metode={t.metode_bayar}
-                      isBatal={isBatal}
-                    />
+                  {/* 2. Waktu Lapangan, Status Server & Petugas */}
+                  <td className="px-3.5 py-3 align-middle">
+                    <p className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                      {formatWaktuWIB(t.waktu)}
+                    </p>
+                    {isOfflineSynced && t.synced_at ? (
+                      <div
+                        title={`Data offline tersinkron dan tersimpan di server pada ${formatWaktuWIB(t.synced_at)}`}
+                        className="inline-flex items-center gap-1 text-[10.5px] text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums whitespace-nowrap"
+                      >
+                        <CloudCheck className="w-3 h-3 shrink-0" />
+                        <span>
+                          Tersimpan Server: {formatWaktuWIB(t.synced_at)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div
+                        title="Data tersimpan di server"
+                        className="inline-flex items-center gap-1 text-[10.5px] text-emerald-600/90 dark:text-emerald-400/90 mt-0.5 whitespace-nowrap"
+                      >
+                        <CloudCheck className="w-3 h-3 shrink-0" />
+                        <span>Tersimpan Server</span>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedPetugasKey((prev) =>
+                          prev === rowKey ? null : rowKey,
+                        )
+                      }
+                      title={`Petugas: ${namaPetugas} (klik untuk ${isPetugasExpanded ? "ringkas" : "lihat lengkap"})`}
+                      className={`block text-left text-[10.5px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 mt-0.5 transition-colors cursor-pointer ${
+                        isPetugasExpanded
+                          ? "whitespace-normal break-words max-w-[210px]"
+                          : "truncate max-w-[175px]"
+                      }`}
+                    >
+                      Petugas: {namaPetugas}
+                    </button>
                   </td>
 
                   {/* 3. Nasabah */}
@@ -324,14 +397,13 @@ export default function TransaksiTable({
                     </p>
                   </td>
 
-                  {/* 6. Waktu & Petugas */}
+                  {/* 6. Tipe & Metode */}
                   <td className="px-3.5 py-3 align-middle text-right whitespace-nowrap">
-                    <p className="text-[11px] font-medium text-slate-700 dark:text-slate-200 tabular-nums">
-                      {formatWaktuWIB(t.waktu)}
-                    </p>
-                    <p className="text-[10px] text-slate-400 truncate max-w-[130px] ml-auto">
-                      {t.petugas?.nama_lengkap || "-"}
-                    </p>
+                    <JenisMetodeCell
+                      jenis={t.jenis}
+                      metode={t.metode_bayar}
+                      isBatal={isBatal}
+                    />
                   </td>
 
                   {/* 7. Aksi Minimalis */}
@@ -342,8 +414,9 @@ export default function TransaksiTable({
                       </span>
                     ) : (
                       (() => {
-                        const selisihJam =
-                          (Date.now() - new Date(t.waktu).getTime()) / 36e5;
+                        const selisihJam = !parsedWaktu
+                          ? Infinity
+                          : (Date.now() - parsedWaktu.getTime()) / 36e5;
 
                         if (selisihJam > 24) {
                           return (
@@ -394,7 +467,6 @@ export default function TransaksiTable({
         </p>
 
         <div className="flex items-center gap-1.5">
-          {/* Tombol Sebelumnya */}
           <button
             type="button"
             onClick={() => onPageChange?.((p) => Math.max(1, p - 1))}
@@ -406,18 +478,17 @@ export default function TransaksiTable({
             <span className="hidden sm:inline">Sebelumnya</span>
           </button>
 
-          {/* Deretan Nomor Halaman Sliding Window (1-6 -> 6-11 -> 11-16) */}
           <div className="flex items-center gap-1">
             {(() => {
               const WINDOW_STEP = 5;
               const windowIndex = Math.max(
                 0,
-                Math.floor((page - 1) / WINDOW_STEP)
+                Math.floor((page - 1) / WINDOW_STEP),
               );
               const startPage = windowIndex * WINDOW_STEP + 1;
               const endPage = Math.min(totalPages, startPage + WINDOW_STEP);
 
-              const pages = [];
+              const pages: number[] = [];
               for (let i = startPage; i <= endPage; i++) {
                 pages.push(i);
               }
@@ -443,7 +514,6 @@ export default function TransaksiTable({
             })()}
           </div>
 
-          {/* Tombol Berikutnya */}
           <button
             type="button"
             onClick={() => onPageChange?.((p) => Math.min(totalPages, p + 1))}

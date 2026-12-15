@@ -1,5 +1,6 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
 import {
   Banknote,
   ChevronLeft,
@@ -11,8 +12,34 @@ import {
   XCircle,
   LockKeyhole,
   Ban,
+  CloudCheck,
 } from "lucide-react";
+
+import type { DetailTransaksiItem, PaginationMeta } from "@/types/nasabah";
 import { formatWaktuWIB, parseDbDate } from "@/utils/date-utils";
+
+interface RiwayatTransaksiSubItem {
+  nama_barang_snapshot?: string;
+  berat?: number | string;
+  tipe_setoran?: string;
+  barang?: {
+    nama_barang?: string;
+    nama?: string;
+  };
+}
+
+interface RiwayatTransaksiTableProps {
+  data?: DetailTransaksiItem[];
+  pagination?: PaginationMeta;
+  page: number;
+  setPage: Dispatch<SetStateAction<number>>;
+  isLoading: boolean;
+  isFetching?: boolean;
+  isCancelling?: boolean;
+  formatRupiah: (amount: number | string | null | undefined) => string;
+  onOpenDetail?: (item: DetailTransaksiItem) => void;
+  onCancelTransaksi?: (item: DetailTransaksiItem) => void;
+}
 
 export default function RiwayatTransaksiTable({
   data = [],
@@ -20,12 +47,12 @@ export default function RiwayatTransaksiTable({
   page,
   setPage,
   isLoading,
-  isFetching,
-  isCancelling,
+  isFetching = false,
+  isCancelling = false,
   formatRupiah,
   onOpenDetail,
   onCancelTransaksi,
-}) {
+}: RiwayatTransaksiTableProps) {
   const safeData = Array.isArray(data) ? data : [];
   const totalPages = Math.max(1, Number(pagination?.totalPages) || 1);
   const total = Number(pagination?.total) || 0;
@@ -79,7 +106,7 @@ export default function RiwayatTransaksiTable({
                 <tr className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800">
                   {[
                     "ID Transaksi",
-                    "Tanggal",
+                    "Waktu & Sinkronisasi",
                     "Jenis",
                     "Metode",
                     "Detail",
@@ -101,7 +128,7 @@ export default function RiwayatTransaksiTable({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-[12px]">
                 {safeData.map((item, index) => {
                   const subItems = Array.isArray(item.subItems)
-                    ? item.subItems
+                    ? (item.subItems as RiwayatTransaksiSubItem[])
                     : [];
                   const firstItem = subItems[0];
                   const txId =
@@ -110,6 +137,9 @@ export default function RiwayatTransaksiTable({
                       : item.id_tarik;
                   const rowNo =
                     (page - 1) * (pagination.limit || 20) + index + 1;
+
+                  const parsedWaktu = parseDbDate(item.waktu);
+                  const isOfflineSynced = Boolean(item.is_offline_sync);
 
                   return (
                     <tr
@@ -126,12 +156,33 @@ export default function RiwayatTransaksiTable({
                         </div>
                       </td>
 
-                      {/* 2. Tanggal */}
-                      <td className="px-3.5 py-2.5 tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {formatWaktuWIB(item.waktu)}
+                      {/* 2. Waktu Transaksi Lapangan & Status Server */}
+                      <td className="px-3.5 py-2.5 tabular-nums whitespace-nowrap">
+                        <div className="text-slate-700 dark:text-slate-200 font-medium">
+                          {formatWaktuWIB(item.waktu)}
+                        </div>
+                        {isOfflineSynced && item.synced_at ? (
+                          <div
+                            title={`Data offline tersinkron dan tersimpan di server pada ${formatWaktuWIB(item.synced_at)}`}
+                            className="inline-flex items-center gap-1 text-[10.5px] text-emerald-600 dark:text-emerald-400 mt-0.5"
+                          >
+                            <CloudCheck className="w-3 h-3 shrink-0" />
+                            <span>
+                              Tersimpan Server: {formatWaktuWIB(item.synced_at)}
+                            </span>
+                          </div>
+                        ) : (
+                          <div
+                            title="Data tersimpan di server"
+                            className="inline-flex items-center gap-1 text-[10.5px] text-emerald-600/90 dark:text-emerald-400/90 mt-0.5"
+                          >
+                            <CloudCheck className="w-3 h-3 shrink-0" />
+                            <span>Tersimpan Server</span>
+                          </div>
+                        )}
                       </td>
 
-                      {/* 3. Jenis (Ikon & Teks Berwarna Tanpa Div Pembungkus) */}
+                      {/* 3. Jenis */}
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         {item.isBatal ? (
                           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-red-600 dark:text-red-400">
@@ -151,7 +202,7 @@ export default function RiwayatTransaksiTable({
                         )}
                       </td>
 
-                      {/* 4. Metode (Ikon Berwarna + Teks Bersih Tanpa Div Pembungkus) */}
+                      {/* 4. Metode */}
                       <td className="px-3.5 py-2.5 whitespace-nowrap">
                         {item.isBatal ||
                         item.jenis === "TARIK" ||
@@ -170,13 +221,14 @@ export default function RiwayatTransaksiTable({
                         )}
                       </td>
 
-                      {/* 5. Detail (Teks Semantik Tanpa Pill Pembungkus) */}
+                      {/* 5. Detail */}
                       <td className="px-3.5 py-2.5">
                         {item.jenis === "SETOR" ? (
                           <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                             <span className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[165px]">
                               {firstItem?.nama_barang_snapshot ||
                                 firstItem?.barang?.nama_barang ||
+                                firstItem?.barang?.nama ||
                                 "Sampah"}
                               {subItems.length > 1 && (
                                 <span className="text-slate-400 ml-1 tabular-nums">
@@ -189,7 +241,7 @@ export default function RiwayatTransaksiTable({
                               (
                               {Number(firstItem?.berat || 0).toLocaleString(
                                 "id-ID",
-                                { maximumFractionDigits: 2 }
+                                { maximumFractionDigits: 2 },
                               )}{" "}
                               kg)
                             </span>
@@ -240,7 +292,7 @@ export default function RiwayatTransaksiTable({
                         {item.isBatal ? (
                           <span
                             className="text-[11px] text-red-600 dark:text-red-400 truncate block"
-                            title={item.alasan_batal}
+                            title={item.alasan_batal || undefined}
                           >
                             Batal: {item.alasan_batal}
                           </span>
@@ -282,7 +334,7 @@ export default function RiwayatTransaksiTable({
                         </span>
                       </td>
 
-                      {/* 8. Kolom Aksi — Terkunci jika > 24 jam */}
+                      {/* 8. Kolom Aksi */}
                       <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
                         {item.isBatal ? (
                           <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
@@ -291,7 +343,6 @@ export default function RiwayatTransaksiTable({
                           </span>
                         ) : (
                           (() => {
-                            const parsedWaktu = parseDbDate(item.waktu);
                             const selisihJam = !parsedWaktu
                               ? Infinity
                               : (Date.now() - parsedWaktu.getTime()) / 36e5;
@@ -330,7 +381,7 @@ export default function RiwayatTransaksiTable({
             </table>
           </div>
 
-          {/* Pagination Footer (Sliding Window 1-6 -> 6-11 -> 11-16) */}
+          {/* Pagination Footer */}
           <div className="px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 tabular-nums">
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Halaman{" "}
@@ -364,12 +415,12 @@ export default function RiwayatTransaksiTable({
                   const WINDOW_STEP = 5;
                   const windowIndex = Math.max(
                     0,
-                    Math.floor((page - 1) / WINDOW_STEP)
+                    Math.floor((page - 1) / WINDOW_STEP),
                   );
                   const startPage = windowIndex * WINDOW_STEP + 1;
                   const endPage = Math.min(totalPages, startPage + WINDOW_STEP);
 
-                  const pages = [];
+                  const pages: number[] = [];
                   for (let i = startPage; i <= endPage; i++) {
                     pages.push(i);
                   }

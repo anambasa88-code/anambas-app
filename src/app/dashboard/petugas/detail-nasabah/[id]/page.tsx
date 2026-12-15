@@ -2,9 +2,16 @@
 
 import { useState, useRef, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useQuery, useMutation, useQueryClient, keepPreviousData, } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
-import ExportDetailNasabah from "@/components/petugas/nasabah/ExportDetailNasabah";
+import ExportDetailNasabah, {
+  type ExportDetailHandle,
+} from "@/components/petugas/nasabah/ExportDetailNasabah";
 import DetailTransaksiModal from "@/components/petugas/transaksi/DetailTransaksiModal";
 import CancelTransaksiModal from "@/components/petugas/transaksi/CancelTransaksiModal";
 import EditSaldoModal from "@/components/petugas/transaksi/EditSaldoModal";
@@ -19,7 +26,13 @@ import {
   Plus,
   MinusCircle,
   Edit,
+  WifiOff,
 } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
+import type {
+  DetailNasabahResponse,
+  DetailTransaksiItem,
+} from "@/types/nasabah";
 
 const idrFormatter = new Intl.NumberFormat("id-ID", {
   style: "currency",
@@ -27,33 +40,65 @@ const idrFormatter = new Intl.NumberFormat("id-ID", {
   minimumFractionDigits: 0,
 });
 
-const formatRupiah = (num) => idrFormatter.format(Number(num) || 0);
+const formatRupiah = (num: number | string) =>
+  idrFormatter.format(Number(num) || 0);
 
 export default function DetailNasabahPage() {
-  const params = useParams();
+  const params = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const exportRef = useRef(null);
+  const exportRef = useRef<ExportDetailHandle | null>(null);
   const nasabahId = params?.id;
+  const { isOffline, reportNetworkSuccess, reportNetworkFailure } =
+    useNetwork();
 
   const [filter, setFilter] = useState("SEMUA");
   const [page, setPage] = useState(1);
-  const [exportingType, setExportingType] = useState(null);
+  const [exportingType, setExportingType] = useState<"excel" | "pdf" | null>(
+    null,
+  );
 
-  const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const [selectedTransaction, setSelectedTransaction] =
+    useState<DetailTransaksiItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
-  const [transactionToCancel, setTransactionToCancel] = useState(null);
+  const [transactionToCancel, setTransactionToCancel] =
+    useState<DetailTransaksiItem | null>(null);
   const [showEditSaldoModal, setShowEditSaldoModal] = useState(false);
+
+  const cacheKey = `cache_detail_nasabah_${nasabahId}`;
 
   const {
     data: detailResponse,
     isLoading,
     isFetching,
     refetch,
-  } = useQuery({
+  } = useQuery<DetailNasabahResponse, Error>({
     queryKey: ["petugas-detail-nasabah", nasabahId, filter, page],
+    enabled: Boolean(nasabahId),
+    networkMode: "offlineFirst",
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
+      const isDefaultView = filter === "SEMUA" && page === 1;
+
+      const readCachedDetail = (): DetailNasabahResponse | null => {
+        if (typeof window === "undefined") return null;
+        const raw = localStorage.getItem(cacheKey);
+        if (!raw) return null;
+        return { ...JSON.parse(raw), _fromCache: true };
+      };
+
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        if (isDefaultView) {
+          const cached = readCachedDetail();
+          if (cached) return cached;
+        }
+        throw new Error(
+          "Detail nasabah ini belum tersimpan di cache perangkat.",
+        );
+      }
+
       const token = localStorage.getItem("bs_token");
       if (!token) {
         toast.error("Token tidak ditemukan");
@@ -61,33 +106,59 @@ export default function DetailNasabahPage() {
         throw new Error("Token tidak ditemukan");
       }
 
-      const res = await fetch(
-        `/api/users/petugas/detail-nasabah/${nasabahId}?type=${filter}&page=${page}&limit=20`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          signal,
-        }
-      );
+      const start = performance.now();
+      try {
+        const res = await fetch(
+          `/api/users/petugas/detail-nasabah/${nasabahId}?type=${filter}&page=${page}&limit=20`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          },
+        );
 
-      if (!res.ok) {
-        if (res.status === 401) {
-          toast.error("Sesi berakhir");
-          localStorage.clear();
-          router.push("/login");
-          throw new Error("Sesi berakhir");
+        if (!res.ok) {
+          if (res.status === 401) {
+            toast.error("Sesi berakhir");
+            localStorage.clear();
+            router.push("/login");
+            throw new Error("Sesi berakhir");
+          }
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || "Gagal mengambil data nasabah");
         }
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || "Gagal mengambil data nasabah");
+
+        reportNetworkSuccess(performance.now() - start);
+        const json: DetailNasabahResponse = await res.json();
+
+        if (isDefaultView && typeof window !== "undefined") {
+          localStorage.setItem(cacheKey, JSON.stringify(json));
+        }
+
+        return { ...json, _fromCache: false };
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (err instanceof TypeError) {
+          reportNetworkFailure();
+          if (isDefaultView) {
+            const cached = readCachedDetail();
+            if (cached) return cached;
+          }
+        }
+        throw err;
       }
-
-      return res.json();
     },
-    enabled: Boolean(nasabahId),
-    placeholderData: keepPreviousData,
   });
 
-  const cancelMutation = useMutation({
+  const cancelMutation = useMutation<
+    unknown,
+    Error,
+    { item: DetailTransaksiItem; alasan: string }
+  >({
     mutationFn: async ({ item, alasan }) => {
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        throw new Error("Pembatalan transaksi membutuhkan koneksi internet.");
+      }
+
       const token = localStorage.getItem("bs_token");
       if (!token) throw new Error("Sesi tidak valid");
 
@@ -101,6 +172,7 @@ export default function DetailNasabahPage() {
           ? { id_setor: item.group_id || item.id_setor, alasan_batal: alasan }
           : { id_tarik: item.id_tarik, alasan_batal: alasan };
 
+      const start = performance.now();
       const res = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -114,6 +186,7 @@ export default function DetailNasabahPage() {
       if (!res.ok) {
         throw new Error(result.error || "Gagal membatalkan transaksi");
       }
+      reportNetworkSuccess(performance.now() - start);
       return result;
     },
     onSuccess: () => {
@@ -130,7 +203,7 @@ export default function DetailNasabahPage() {
         error.message?.includes("invocation")
       ) {
         toast.error(
-          "Gagal memproses ke database. Format ID Transaksi tidak sesuai."
+          "Gagal memproses ke database. Format ID Transaksi tidak sesuai.",
         );
       } else {
         toast.error(error.message || "Terjadi kesalahan pada server.");
@@ -143,11 +216,11 @@ export default function DetailNasabahPage() {
     ? detailResponse.data
     : [];
   const summary = detailResponse?.summary || {};
-  const pagination = detailResponse?.pagination || {
-    page: 1,
-    limit: 20,
-    total: 0,
-    totalPages: 1,
+  const pagination = {
+    page: detailResponse?.pagination?.page ?? page,
+    limit: detailResponse?.pagination?.limit ?? 20,
+    total: detailResponse?.pagination?.total ?? 0,
+    totalPages: detailResponse?.pagination?.totalPages ?? 1,
   };
 
   const finalDisplayData = useMemo(() => {
@@ -169,13 +242,13 @@ export default function DetailNasabahPage() {
     }));
   }, [rawData]);
 
-  const handleFilterChange = (newFilter) => {
+  const handleFilterChange = (newFilter: string) => {
     setFilter(newFilter);
     setPage(1);
   };
 
-  const handleExport = async (type) => {
-    if (!exportRef.current || exportingType) return;
+  const handleExport = async (type: "excel" | "pdf") => {
+    if (!exportRef.current || exportingType || !nasabah) return;
     try {
       setExportingType(type);
       if (type === "excel") {
@@ -190,7 +263,10 @@ export default function DetailNasabahPage() {
     }
   };
 
-  const handleConfirmCancel = async (item, alasan) => {
+  const handleConfirmCancel = async (
+    item: DetailTransaksiItem,
+    alasan: string,
+  ) => {
     if (cancelMutation.isPending) return;
     await cancelMutation.mutateAsync({ item, alasan });
   };
@@ -216,9 +292,17 @@ export default function DetailNasabahPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
-              Detail Nasabah
-            </h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+                Detail Nasabah
+              </h1>
+              {(detailResponse?._fromCache || isOffline) && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-400 text-[11px] font-medium">
+                  <WifiOff className="w-3 h-3" />
+                  Mode Cache
+                </span>
+              )}
+            </div>
             <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
               Profil akun, ringkasan berat terkumpul, dan riwayat transaksi
             </p>
@@ -250,7 +334,7 @@ export default function DetailNasabahPage() {
           <button
             type="button"
             onClick={() => setShowEditSaldoModal(true)}
-            disabled={!nasabah}
+            disabled={!nasabah && !nasabahId}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12px] font-medium bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-400 border border-sky-200/80 dark:border-sky-800/60 hover:bg-sky-50 dark:hover:bg-sky-950/30 disabled:opacity-50 transition-colors shadow-2xs"
           >
             <Edit className="w-3.5 h-3.5" />
@@ -262,7 +346,7 @@ export default function DetailNasabahPage() {
       {/* Profil Identitas Nasabah */}
       <NasabahProfileHeader nasabah={nasabah} isLoading={isLoading} />
 
-      {/* Grid Statistik Interaktif (Klik Kartu untuk Modal Rincian) */}
+      {/* Grid Statistik Interaktif */}
       <NasabahStatsGrid
         nasabah={nasabah}
         summary={summary}
@@ -293,7 +377,12 @@ export default function DetailNasabahPage() {
           <button
             type="button"
             onClick={() => handleExport("excel")}
-            disabled={isLoading || rawData.length === 0 || Boolean(exportingType)}
+            disabled={
+              isLoading ||
+              rawData.length === 0 ||
+              Boolean(exportingType) ||
+              !nasabah
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-slate-200/80 dark:border-slate-800 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 disabled:opacity-50 transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -303,7 +392,12 @@ export default function DetailNasabahPage() {
           <button
             type="button"
             onClick={() => handleExport("pdf")}
-            disabled={isLoading || rawData.length === 0 || Boolean(exportingType)}
+            disabled={
+              isLoading ||
+              rawData.length === 0 ||
+              Boolean(exportingType) ||
+              !nasabah
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
           >
             <FileText className="w-3.5 h-3.5" />
@@ -312,8 +406,14 @@ export default function DetailNasabahPage() {
 
           <button
             type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
+            onClick={() => {
+              if (isOffline) {
+                toast.info("Sedang offline. Menampilkan data cache terakhir.");
+                return;
+              }
+              refetch();
+            }}
+            disabled={isFetching || isOffline}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
           >
             <RefreshCw
@@ -334,11 +434,15 @@ export default function DetailNasabahPage() {
         isFetching={isFetching}
         isCancelling={cancelMutation.isPending}
         formatRupiah={formatRupiah}
-        onOpenDetail={(item) => {
+        onOpenDetail={(item: DetailTransaksiItem) => {
           setSelectedTransaction(item);
           setIsModalOpen(true);
         }}
-        onCancelTransaksi={(item) => {
+        onCancelTransaksi={(item: DetailTransaksiItem) => {
+          if (isOffline) {
+            toast.error("Pembatalan transaksi membutuhkan koneksi internet.");
+            return;
+          }
           setTransactionToCancel(item);
           setIsCancelModalOpen(true);
         }}
@@ -359,7 +463,8 @@ export default function DetailNasabahPage() {
       <EditSaldoModal
         isOpen={showEditSaldoModal}
         onClose={() => setShowEditSaldoModal(false)}
-        nasabahId={nasabah?.id_user}
+        nasabahId={nasabah?.id_user ?? nasabahId ?? ""}
+        nasabahNama={nasabah?.nama_lengkap}
         nasabahSaldo={nasabah?.total_saldo || 0}
         onSuccess={() =>
           queryClient.invalidateQueries({
@@ -379,7 +484,7 @@ export default function DetailNasabahPage() {
         }}
         onConfirm={handleConfirmCancel}
         transaction={transactionToCancel}
-        isSubmitting={cancelMutation.isPending}
+        loading={cancelMutation.isPending}
       />
     </div>
   );

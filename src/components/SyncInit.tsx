@@ -6,17 +6,19 @@ import { useNetwork } from "@/context/NetworkContext";
 import { syncPendingTransactions } from "@/lib/syncManager";
 
 export default function SyncInit() {
-  const { isOnline } = useNetwork();
+  const { canMutateOnline } = useNetwork();
 
   useEffect(() => {
-    if (!isOnline) return;
+    if (!canMutateOnline) return;
 
     let cancelled = false;
 
     const runSync = async () => {
       const { syncedCount } = await syncPendingTransactions();
       if (!cancelled && syncedCount > 0) {
-        toast.success(`${syncedCount} transaksi lokal berhasil disinkronkan ke server.`);
+        toast.success(
+          `${syncedCount} transaksi lokal berhasil disinkronkan ke server.`
+        );
       }
     };
 
@@ -25,7 +27,7 @@ export default function SyncInit() {
     return () => {
       cancelled = true;
     };
-  }, [isOnline]);
+  }, [canMutateOnline]);
 
   return null;
 }

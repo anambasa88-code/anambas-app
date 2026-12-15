@@ -4,15 +4,52 @@ import { useState, useRef, useMemo } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import ExportButtons from "@/components/ExportButtons";
-import ExportDashboardPetugas from "@/components/petugas/dashboard/ExportDashboardPetugas";
+import ExportDashboardPetugas, {
+  type ExportDashboardHandle,
+} from "@/components/petugas/dashboard/ExportDashboardPetugas";
 import FilterSection from "@/components/petugas/dashboard/FilterSection";
 import StatsGrid from "@/components/petugas/dashboard/StatsGrid";
 import SampahTable from "@/components/petugas/dashboard/SampahTable";
 import TipeSetoranCards from "@/components/petugas/dashboard/TipeSetoranCards";
 import { RefreshCw, FileSpreadsheet, Calendar, WifiOff } from "lucide-react";
 import { saveMasterData, STORE_HARGA } from "@/lib/offlineQueue";
+import { useNetwork } from "@/context/NetworkContext";
+import type { BarangMaster } from "@/types/transaksi";
 
-const INITIAL_DATA = {
+interface SampahTerkumpulItem {
+  id_barang?: number;
+  barang_id?: number;
+  id?: number;
+  nama_sampah?: string;
+  nama_barang?: string;
+  kategori_utama: string;
+  total_berat?: number;
+  total_rp?: number;
+  jumlah_transaksi?: number;
+}
+
+interface DashboardPetugasData {
+  unit_name: string;
+  total_kg: number;
+  total_rp: number;
+  per_tipe: Record<string, number>;
+  per_kategori: Record<string, number>;
+  total_nasabah: number;
+  gender_breakdown: {
+    LAKI_LAKI?: { jumlah?: number; persen?: number };
+    PEREMPUAN?: { jumlah?: number; persen?: number };
+  };
+  total_transaksi_setor: number;
+  total_transaksi_tarik: number;
+  transaksi_metode_bayar: Record<string, number>;
+  total_penarikan_rp: number;
+  saldo_aktif: number;
+  perputaran_uang_per_metode: Record<string, number>;
+  sampah_terkumpul: SampahTerkumpulItem[];
+  _fromCache?: boolean;
+}
+
+const INITIAL_DATA: DashboardPetugasData = {
   unit_name: "BANK SAMPAH",
   total_kg: 0,
   total_rp: 0,
@@ -31,7 +68,7 @@ const INITIAL_DATA = {
 
 const CACHE_KEY = "cache_dashboard_petugas";
 
-function getMonthDateRange(sMonth, eMonth) {
+function getMonthDateRange(sMonth: string, eMonth: string) {
   const [sy, sm] = sMonth.split("-").map(Number);
   const [ey, em] = eMonth.split("-").map(Number);
   const lastDay = new Date(ey, em, 0).getDate();
@@ -41,94 +78,13 @@ function getMonthDateRange(sMonth, eMonth) {
   };
 }
 
-async function fetchDashboardPetugas({ queryKey, signal }) {
-  const [, { startDate, endDate }] = queryKey;
-  const isUnfiltered = !startDate && !endDate;
-
-  // Penanganan Mode Offline
-  if (typeof window !== "undefined" && !navigator.onLine) {
-    if (!isUnfiltered) {
-      throw new Error("Tidak dapat memfilter tanggal dalam mode offline.");
-    }
-    const cachedRaw = localStorage.getItem(CACHE_KEY);
-    if (cachedRaw) {
-      const parsed = JSON.parse(cachedRaw);
-      return { ...parsed, _fromCache: true };
-    }
-    throw new Error("Dashboard offline tidak memiliki data cache.");
-  }
-
-  const token =
-    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
-  if (!token) {
-    throw new Error("Sesi login tidak ditemukan, silakan login ulang.");
-  }
-
-  const params = new URLSearchParams();
-  if (startDate) params.append("startDate", startDate);
-  if (endDate) params.append("endDate", endDate);
-
-  const qs = params.toString();
-  const url = `/api/users/petugas/dashboard${qs ? `?${qs}` : ""}`;
-
-  try {
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal,
-    });
-
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody?.message || "Gagal mengambil data dashboard");
-    }
-
-    const json = await res.json();
-    const sampahList = Array.isArray(json?.sampah_terkumpul)
-      ? json.sampah_terkumpul
-      : [];
-
-    const normalized = {
-      ...INITIAL_DATA,
-      ...json,
-      unit_name: json?.unit_name || json?.unitName || "BANK SAMPAH",
-      sampah_terkumpul: sampahList,
-      _fromCache: false,
-    };
-
-    // Simpan cache & master harga untuk tampilan default (tanpa filter)
-    if (isUnfiltered && typeof window !== "undefined") {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(normalized));
-
-      if (sampahList.length > 0) {
-        const mappedSampahList = sampahList.map((item) => ({
-          ...item,
-          id_barang: item.id_barang || item.barang_id || item.id,
-        }));
-        await saveMasterData(STORE_HARGA, mappedSampahList);
-      }
-    }
-
-    return normalized;
-  } catch (err) {
-    if (err.name === "AbortError") throw err;
-
-    // Fallback ke cache lokal jika koneksi bermasalah saat memuat data utama
-    if (isUnfiltered && typeof window !== "undefined") {
-      const cachedRaw = localStorage.getItem(CACHE_KEY);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw);
-        return { ...parsed, _fromCache: true };
-      }
-    }
-    throw err;
-  }
-}
-
 export default function PetugasDashboard() {
-  const exportRef = useRef();
+  const exportRef = useRef<ExportDashboardHandle | null>(null);
+  const { isOffline, reportNetworkSuccess, reportNetworkFailure } =
+    useNetwork();
 
   // State input filter sementara
-  const [filterMode, setFilterMode] = useState("range"); // "range" | "month"
+  const [filterMode, setFilterMode] = useState<"range" | "month">("range");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [startMonth, setStartMonth] = useState("");
@@ -153,11 +109,12 @@ export default function PetugasDashboard() {
     isError,
     error,
     refetch,
-  } = useQuery({
+  } = useQuery<DashboardPetugasData, Error>({
     queryKey: ["petugas-dashboard", appliedPeriod],
-    queryFn: fetchDashboardPetugas,
+    networkMode: "offlineFirst",
     placeholderData: keepPreviousData,
-    staleTime: 60 * 1000, // Cache dianggap segar selama 1 menit
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
     retry: (failureCount, err) => {
       if (
         err?.message?.includes("offline") ||
@@ -166,6 +123,107 @@ export default function PetugasDashboard() {
         return false;
       }
       return failureCount < 1;
+    },
+    queryFn: async ({ signal }) => {
+      const { startDate: sDate, endDate: eDate } = appliedPeriod;
+      const isUnfiltered = !sDate && !eDate;
+
+      const readCachedDashboard = (): DashboardPetugasData | null => {
+        if (typeof window === "undefined") return null;
+        const cachedRaw = localStorage.getItem(CACHE_KEY);
+        if (!cachedRaw) return null;
+        return { ...INITIAL_DATA, ...JSON.parse(cachedRaw), _fromCache: true };
+      };
+
+      // Penanganan Mode Offline
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        if (!isUnfiltered) {
+          throw new Error("Tidak dapat memfilter tanggal dalam mode offline.");
+        }
+        const cached = readCachedDashboard();
+        if (cached) return cached;
+        throw new Error("Dashboard offline tidak memiliki data cache.");
+      }
+
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+      if (!token) {
+        throw new Error("Sesi login tidak ditemukan, silakan login ulang.");
+      }
+
+      const params = new URLSearchParams();
+      if (sDate) params.append("startDate", sDate);
+      if (eDate) params.append("endDate", eDate);
+
+      const qs = params.toString();
+      const url = `/api/users/petugas/dashboard${qs ? `?${qs}` : ""}`;
+      const start = performance.now();
+
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        });
+
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.message || "Gagal mengambil data dashboard");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        const json = await res.json();
+        const sampahList: SampahTerkumpulItem[] = Array.isArray(
+          json?.sampah_terkumpul,
+        )
+          ? json.sampah_terkumpul
+          : [];
+
+        const normalized: DashboardPetugasData = {
+          ...INITIAL_DATA,
+          ...json,
+          unit_name: json?.unit_name || json?.unitName || "BANK SAMPAH",
+          sampah_terkumpul: sampahList,
+          _fromCache: false,
+        };
+
+        // Simpan snapshot dashboard & sinkronkan katalog harga lengkap ke IndexedDB (STORE_HARGA)
+        if (isUnfiltered && typeof window !== "undefined") {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(normalized));
+
+          // Ambil katalog lengkap dari master-sampah agar item yang belum pernah disetor tetap tersedia offline
+          fetch("/api/master-data/master-sampah", {
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then(async (masterJson) => {
+              const rawMaster =
+                masterJson?.data?.data ?? masterJson?.data ?? [];
+              if (Array.isArray(rawMaster) && rawMaster.length > 0) {
+                const validMaster = (rawMaster as BarangMaster[]).filter(
+                  (item) => Number(item.id_barang) > 0,
+                );
+                await saveMasterData(STORE_HARGA, validMaster);
+              }
+            })
+            .catch(() => {
+              // Silent fallback: cache master harga tidak menghalangi render dashboard utama
+            });
+        }
+
+        return normalized;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (err instanceof TypeError) {
+          reportNetworkFailure();
+        }
+
+        if (isUnfiltered) {
+          const cached = readCachedDashboard();
+          if (cached) return cached;
+        }
+        throw err;
+      }
     },
   });
 
@@ -176,11 +234,11 @@ export default function PetugasDashboard() {
 
   const filteredSampah = useMemo(() => {
     return sampahTerkumpul.filter(
-      (item) => activeTab === "SEMUA" || item.kategori_utama === activeTab
+      (item) => activeTab === "SEMUA" || item.kategori_utama === activeTab,
     );
   }, [sampahTerkumpul, activeTab]);
 
-  const handleModeChange = (newMode) => {
+  const handleModeChange = (newMode: "range" | "month") => {
     setFilterMode(newMode);
     if (newMode === "range") {
       setStartMonth("");
@@ -192,6 +250,10 @@ export default function PetugasDashboard() {
   };
 
   const handleApplyFilter = () => {
+    if (isOffline) {
+      toast.error("Filter periode membutuhkan koneksi internet.");
+      return;
+    }
     if (filterMode === "month") {
       if (!startMonth || !endMonth) {
         toast.error("Pilih bulan mulai dan bulan akhir terlebih dahulu!");
@@ -228,19 +290,23 @@ export default function PetugasDashboard() {
   };
 
   const handleRefresh = async () => {
+    if (isOffline) {
+      toast.info("Sedang offline. Menampilkan data cache terakhir.");
+      return;
+    }
     const res = await refetch();
     if (res.isSuccess) {
       toast.success(
         res.data?._fromCache
           ? "Menampilkan data cache offline terakhir"
-          : "Data berhasil diperbarui"
+          : "Data berhasil diperbarui",
       );
     } else if (res.isError) {
       toast.error(res.error?.message || "Gagal memperbarui data");
     }
   };
 
-  const formatRupiah = (num) => {
+  const formatRupiah = (num: number | string) => {
     const value = Number(num) || 0;
     return new Intl.NumberFormat("id-ID", {
       style: "currency",
@@ -250,7 +316,7 @@ export default function PetugasDashboard() {
   };
 
   const hasActiveFilter = Boolean(
-    appliedPeriod.startDate || appliedPeriod.endDate
+    appliedPeriod.startDate || appliedPeriod.endDate,
   );
 
   // Skeleton Loading presisi hanya pada initial load pertama kali
@@ -292,7 +358,7 @@ export default function PetugasDashboard() {
             <span className="px-2.5 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800/50 rounded-full">
               {unitName}
             </span>
-            {data?._fromCache && (
+            {(data?._fromCache || isOffline) && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400 border border-amber-200/70 dark:border-amber-800/50 rounded-full">
                 <WifiOff className="w-3 h-3" />
                 Mode Cache
@@ -310,9 +376,9 @@ export default function PetugasDashboard() {
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={isFetching}
+            disabled={isFetching || isOffline}
             title="Muat ulang data"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-2xs"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
@@ -336,7 +402,7 @@ export default function PetugasDashboard() {
           endMonth={endMonth}
           setEndMonth={setEndMonth}
           isDateInvalid={isDateInvalid}
-          loading={isFetching}
+          loading={isFetching || isOffline}
           onSearch={handleApplyFilter}
           onReset={resetFilter}
         />
@@ -357,13 +423,15 @@ export default function PetugasDashboard() {
       {isError && (
         <div className="rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-3 text-[12px] text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">
           <span>{error?.message || "Terjadi kesalahan saat memuat data."}</span>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="px-2.5 py-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-[11px] font-medium hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-          >
-            Coba Lagi
-          </button>
+          {!isOffline && (
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="px-2.5 py-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-[11px] font-medium hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+            >
+              Coba Lagi
+            </button>
+          )}
         </div>
       )}
 

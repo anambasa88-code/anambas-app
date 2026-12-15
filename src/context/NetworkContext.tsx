@@ -17,6 +17,7 @@ interface NetworkContextValue {
   isOnline: boolean;
   isDegraded: boolean;
   isOffline: boolean;
+  canMutateOnline: boolean;
   justRecovered: boolean;
   recheckNow: () => Promise<void>;
   reportNetworkSuccess: (latencyMs?: number) => void;
@@ -37,7 +38,7 @@ type NavigatorWithConnection = Navigator & {
 const NetworkContext = createContext<NetworkContextValue | null>(null);
 
 const STATIC_PING_URL = "/ping.txt";
-const SLOW_THRESHOLD_MS = 2500; // Disesuaikan untuk kondisi jaringan kepulauan (Anambas)
+const SLOW_THRESHOLD_MS = 2500;
 const PROBE_TIMEOUT_MS = 5000;
 
 export function NetworkProvider({ children }: { children: ReactNode }) {
@@ -151,7 +152,6 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
     };
   }, [transitionTo, verifyConnection]);
 
-  // Recovery Loop: hanya aktif saat status degraded / offline
   useEffect(() => {
     if (status === "online-healthy") return;
 
@@ -169,6 +169,7 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
         isOnline: status === "online-healthy",
         isDegraded: status === "degraded",
         isOffline: status === "offline",
+        canMutateOnline: status === "online-healthy",
         justRecovered,
         recheckNow: verifyConnection,
         reportNetworkSuccess,

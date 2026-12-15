@@ -51,6 +51,8 @@ export async function getAdjustmentsByUnit(input: AdjustmentListInput, actor: Ac
         saldo_baru: saldoAdjustment.saldo_baru,
         alasan_edit: saldoAdjustment.alasan_edit,
         waktu: saldoAdjustment.waktu,
+        synced_at: saldoAdjustment.synced_at,
+        is_offline_sync: saldoAdjustment.is_offline_sync,
         nasabah_nama_lengkap: users.nama_lengkap,
         nasabah_nickname: users.nickname,
       })
@@ -89,6 +91,8 @@ export async function getAdjustmentsByUnit(input: AdjustmentListInput, actor: Ac
     saldo_baru: r.saldo_baru,
     alasan_edit: r.alasan_edit,
     waktu: r.waktu,
+    synced_at: r.synced_at,
+    is_offline_sync: r.is_offline_sync,
     nasabah: {
       id_user: r.nasabah_id,
       nama_lengkap: r.nasabah_nama_lengkap,

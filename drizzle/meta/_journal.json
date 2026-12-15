@@ -8,6 +8,13 @@
       "when": 1793926866806,
       "tag": "0000_useful_valeria_richards",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797245855293,
+      "tag": "0001_naive_odin",
+      "breakpoints": true
     }
   ]
 }

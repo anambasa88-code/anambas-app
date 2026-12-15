@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   detailSetor,
@@ -11,13 +11,17 @@ import type { DaftarTransaksiInput } from "../schema";
 
 type Actor = { id_user: number; peran: string; bank_sampah_id: number | null };
 
-export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Actor) {
+export async function getTransaksiByUnit(
+  input: DaftarTransaksiInput,
+  actor: Actor,
+) {
   const unitId = actor.bank_sampah_id;
   if (unitId == null) {
     return { data: [], total: 0, page: input.page, limit: input.limit };
   }
 
-  const { page, limit, tipe, startDate, endDate, nasabahId, kategori, status } = input;
+  const { page, limit, tipe, startDate, endDate, nasabahId, kategori, status } =
+    input;
   const skip = (page - 1) * limit;
 
   // 1) Daftar nasabah unit + validasi kepemilikan nasabahId
@@ -41,31 +45,36 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
   // 2) Kondisi filter masing-masing tabel
   const setorConds = [inArray(transaksiSetor.nasabah_id, scopedNasabahIds)];
   if (startDate) setorConds.push(gte(transaksiSetor.waktu, new Date(startDate)));
-  if (endDate) setorConds.push(lte(transaksiSetor.waktu, new Date(endDate + "T23:59:59")));
-  if (status === "SUKSES") setorConds.push(eq(transaksiSetor.is_cancelled, false));
-  if (status === "BATAL") setorConds.push(eq(transaksiSetor.is_cancelled, true));
+  if (endDate)
+    setorConds.push(lte(transaksiSetor.waktu, new Date(endDate + "T23:59:59")));
+  if (status === "SUKSES")
+    setorConds.push(eq(transaksiSetor.is_cancelled, false));
+  if (status === "BATAL")
+    setorConds.push(eq(transaksiSetor.is_cancelled, true));
   if (kategori !== "ALL") {
     setorConds.push(
-      sql`exists (select 1 from ${detailSetor} d join ${masterSampah} m on m.id_barang = d.barang_id where d.setor_id = ${transaksiSetor.id_setor} and m.kategori_utama = ${kategori})`
+      sql`exists (select 1 from ${detailSetor} d join ${masterSampah} m on m.id_barang = d.barang_id where d.setor_id = ${transaksiSetor.id_setor} and m.kategori_utama = ${kategori})`,
     );
   }
 
   const tarikConds = [inArray(transaksiTarik.nasabah_id, scopedNasabahIds)];
   if (startDate) tarikConds.push(gte(transaksiTarik.waktu, new Date(startDate)));
-  if (endDate) tarikConds.push(lte(transaksiTarik.waktu, new Date(endDate + "T23:59:59")));
+  if (endDate)
+    tarikConds.push(lte(transaksiTarik.waktu, new Date(endDate + "T23:59:59")));
   if (status === "SUKSES") tarikConds.push(eq(transaksiTarik.status, "SUKSES"));
-  if (status === "BATAL") tarikConds.push(eq(transaksiTarik.status, "DIBATALKAN"));
+  if (status === "BATAL")
+    tarikConds.push(eq(transaksiTarik.status, "DIBATALKAN"));
 
   // 3) UNION ALL + ORDER BY + LIMIT/OFFSET di PostgreSQL (hanya tarik ID untuk halaman ini)
   const parts = [];
   if (needSetor) {
     parts.push(
-      sql`select ${transaksiSetor.id_setor}::text as id, 'SETOR'::text as jenis, ${transaksiSetor.waktu} as waktu from ${transaksiSetor} where ${and(...setorConds)}`
+      sql`select ${transaksiSetor.id_setor}::text as id, 'SETOR'::text as jenis, ${transaksiSetor.waktu} as waktu from ${transaksiSetor} where ${and(...setorConds)}`,
     );
   }
   if (needTarik) {
     parts.push(
-      sql`select ${transaksiTarik.id_tarik}::text as id, 'TARIK'::text as jenis, ${transaksiTarik.waktu} as waktu from ${transaksiTarik} where ${and(...tarikConds)}`
+      sql`select ${transaksiTarik.id_tarik}::text as id, 'TARIK'::text as jenis, ${transaksiTarik.waktu} as waktu from ${transaksiTarik} where ${and(...tarikConds)}`,
     );
   }
 
@@ -73,7 +82,8 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
     return { data: [], total: 0, page, limit };
   }
 
-  const unionSql = parts.length === 2 ? sql`${parts[0]} union all ${parts[1]}` : parts[0];
+  const unionSql =
+    parts.length === 2 ? sql`${parts[0]} union all ${parts[1]}` : parts[0];
 
   const pageResult = await db.execute<{
     id: string;
@@ -89,16 +99,20 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
 
   const pageRows = Array.isArray(pageResult)
     ? pageResult
-    : (pageResult as { rows?: typeof pageResult }).rows ?? [];
+    : ((pageResult as { rows?: typeof pageResult }).rows ?? []);
 
   const total = Number(pageRows[0]?.total_count ?? 0);
   if (pageRows.length === 0) {
     return { data: [], total, page, limit };
   }
 
-  // 4) Ambil data lengkap hanya untuk max `limit` (20) baris di halaman ini
-  const setorIds = pageRows.filter((r) => r.jenis === "SETOR").map((r) => r.id);
-  const tarikIds = pageRows.filter((r) => r.jenis === "TARIK").map((r) => r.id);
+  // 4) Ambil data lengkap hanya untuk max `limit` baris di halaman ini (termasuk audit sync)
+  const setorIds = pageRows
+    .filter((r) => r.jenis === "SETOR")
+    .map((r) => r.id);
+  const tarikIds = pageRows
+    .filter((r) => r.jenis === "TARIK")
+    .map((r) => r.id);
 
   const [setorRows, tarikRows, detailRows] = await Promise.all([
     setorIds.length
@@ -111,8 +125,11 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
             metode_bayar: transaksiSetor.metode_bayar,
             total_rp: transaksiSetor.total_rp,
             is_cancelled: transaksiSetor.is_cancelled,
+            alasan_batal: transaksiSetor.alasan_batal,
             catatan_petugas: transaksiSetor.catatan_petugas,
             waktu: transaksiSetor.waktu,
+            synced_at: transaksiSetor.synced_at,
+            is_offline_sync: transaksiSetor.is_offline_sync,
           })
           .from(transaksiSetor)
           .where(inArray(transaksiSetor.id_setor, setorIds))
@@ -127,6 +144,8 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
             status: transaksiTarik.status,
             catatan_tarik: transaksiTarik.catatan_tarik,
             waktu: transaksiTarik.waktu,
+            synced_at: transaksiTarik.synced_at,
+            is_offline_sync: transaksiTarik.is_offline_sync,
           })
           .from(transaksiTarik)
           .where(inArray(transaksiTarik.id_tarik, tarikIds))
@@ -144,7 +163,10 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
             kategori_utama: masterSampah.kategori_utama,
           })
           .from(detailSetor)
-          .innerJoin(masterSampah, eq(masterSampah.id_barang, detailSetor.barang_id))
+          .innerJoin(
+            masterSampah,
+            eq(masterSampah.id_barang, detailSetor.barang_id),
+          )
           .where(inArray(detailSetor.setor_id, setorIds))
       : Promise.resolve([]),
   ]);
@@ -160,12 +182,12 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
     detailBySetor.set(key, arr);
   }
 
-  // 5) Batch profil nasabah & petugas dari max 20 transaksi
+  // 5) Batch profil nasabah & petugas dari max `limit` transaksi
   const userIds = Array.from(
     new Set([
       ...setorRows.flatMap((x) => [x.nasabah_id, x.petugas_id]),
       ...tarikRows.flatMap((x) => [x.nasabah_id, x.petugas_id]),
-    ])
+    ]),
   );
   const userRows = userIds.length
     ? await db
@@ -187,15 +209,17 @@ export async function getTransaksiByUnit(input: DaftarTransaksiInput, actor: Act
         if (!s) return null;
         const nasabah = userMap.get(s.nasabah_id);
         const petugas = userMap.get(s.petugas_id);
-        const items = (detailBySetor.get(String(s.id_setor)) ?? []).map((d) => ({
-          barang_id: d.barang_id,
-          nama_barang_snapshot: d.nama_barang_snapshot,
-          kategori_utama: d.kategori_utama,
-          berat: d.berat,
-          harga_deal: d.harga_deal,
-          total_rp: d.total_rp,
-          tipe_setoran: d.tipe_setoran,
-        }));
+        const items = (detailBySetor.get(String(s.id_setor)) ?? []).map(
+          (d) => ({
+            barang_id: d.barang_id,
+            nama_barang_snapshot: d.nama_barang_snapshot,
+            kategori_utama: d.kategori_utama,
+            berat: d.berat,
+            harga_deal: d.harga_deal,
+            total_rp: d.total_rp,
+            tipe_setoran: d.tipe_setoran,
+          }),
+        );
         return {
           ...s,
           jenis: "SETOR" as const,

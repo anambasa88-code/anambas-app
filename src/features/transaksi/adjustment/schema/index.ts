@@ -3,6 +3,8 @@ import { z } from "zod";
 export const MAX_NOMINAL = 100_000_000;
 
 export const createAdjustmentSchema = z.object({
+  client_tx_id: z.string().uuid().optional(),
+  waktu: z.string().datetime({ offset: true }).optional(),
   nasabah_id: z.coerce.number().int().positive("ID nasabah wajib diisi"),
   jenis_aksi: z.enum(["TAMBAH", "KURANG"]),
   nominal: z.coerce

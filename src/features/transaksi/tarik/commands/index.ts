@@ -8,6 +8,8 @@ import type {
   CancelPenarikanInput,
 } from "../schema";
 
+const OFFLINE_THRESHOLD_MS = 2 * 60 * 1000;
+
 function genIdTarik() {
   const d = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const r = crypto.randomUUID().replace(/-/g, "").slice(0, 7).toUpperCase();
@@ -19,8 +21,25 @@ export async function createPenarikan(
   actor: { id_user: number; peran: string; bank_sampah_id: number | null },
 ) {
   const { nasabah_id, jumlah_tarik, catatan_tarik } = input;
+  const clientTxId = input.client_tx_id ?? crypto.randomUUID();
+  const serverNow = new Date();
+  const waktuTx = input.waktu ? new Date(input.waktu) : serverNow;
+  const isOfflineSync =
+    Boolean(input.waktu) &&
+    serverNow.getTime() - waktuTx.getTime() > OFFLINE_THRESHOLD_MS;
 
-  // Validasi nasabah di luar transaksi (read-only, tidak ada race)
+  // 1. Fast-path idempotency check
+  const [existing] = await db
+    .select()
+    .from(transaksiTarik)
+    .where(eq(transaksiTarik.client_tx_id, clientTxId))
+    .limit(1);
+
+  if (existing) {
+    return { is_duplicate: true, data: existing };
+  }
+
+  // 2. Validasi nasabah di luar transaksi
   const [nasabah] = await db
     .select({
       is_blocked: users.is_blocked,
@@ -45,16 +64,15 @@ export async function createPenarikan(
 
   const id_tarik = genIdTarik();
 
-  // Transaksi: lock baris nasabah, cek saldo, insert, decrement
-  const header = await db.transaction(async (tx) => {
+  // 3. Transaksi DB idempoten
+  const txResult = await db.transaction(async (tx) => {
     const [row] = await tx
       .select({ total_saldo: users.total_saldo })
       .from(users)
       .where(eq(users.id_user, nasabah_id))
       .for("update");
 
-    if (!row)
-      throw new NotFoundError("Nasabah tidak ditemukan");
+    if (!row) throw new NotFoundError("Nasabah tidak ditemukan");
 
     const saldoSaatIni = Number(row.total_saldo);
     if (saldoSaatIni < jumlah_tarik)
@@ -64,17 +82,32 @@ export async function createPenarikan(
         "SALDO_KURANG",
       );
 
-    const [inserted] = await tx
+    const inserted = await tx
       .insert(transaksiTarik)
       .values({
         id_tarik,
+        client_tx_id: clientTxId,
         nasabah_id,
         petugas_id: actor.id_user,
         jumlah_tarik: String(jumlah_tarik),
         status: "SUKSES",
         catatan_tarik: catatan_tarik ?? "",
+        waktu: waktuTx,
+        synced_at: serverNow,
+        is_offline_sync: isOfflineSync,
       })
+      .onConflictDoNothing({ target: transaksiTarik.client_tx_id })
       .returning();
+
+    if (inserted.length === 0) {
+      const [conflictRow] = await tx
+        .select()
+        .from(transaksiTarik)
+        .where(eq(transaksiTarik.client_tx_id, clientTxId))
+        .limit(1);
+
+      return { is_duplicate: true, data: conflictRow };
+    }
 
     await tx
       .update(users)
@@ -83,18 +116,24 @@ export async function createPenarikan(
       })
       .where(eq(users.id_user, nasabah_id));
 
-    return inserted;
+    return { is_duplicate: false, data: inserted[0] };
   });
 
-  // Log SETELAH commit
-  await recordLog(
-    actor.id_user,
-    "TARIK_SALDO",
-    `Tarik Rp${jumlah_tarik} oleh nasabah ${nasabah_id}, catatan: ${catatan_tarik || "tidak ada"}`,
-    { id_tarik },
-  );
+  // 4. Log SETELAH commit (hanya untuk transaksi baru)
+  if (!txResult.is_duplicate) {
+    await recordLog(
+      actor.id_user,
+      "TARIK_SALDO",
+      `Tarik Rp${jumlah_tarik} oleh nasabah ${nasabah_id}, catatan: ${catatan_tarik || "tidak ada"}${isOfflineSync ? " [OFFLINE SYNC]" : ""}`,
+      {
+        id_tarik: txResult.data.id_tarik,
+        client_tx_id: clientTxId,
+        is_offline_sync: isOfflineSync,
+      },
+    );
+  }
 
-  return header;
+  return txResult;
 }
 
 export async function cancelPenarikan(
@@ -143,7 +182,6 @@ export async function cancelPenarikan(
     );
 
   const updated = await db.transaction(async (tx) => {
-    // Lock baris transaksi agar tidak double-cancel paralel
     const [locked] = await tx
       .select({ status: transaksiTarik.status })
       .from(transaksiTarik)

@@ -21,8 +21,8 @@ const formatRp = (num) =>
 
 export default function Cart({
   mode = "drawer",
-  isOpen,
-  onClose,
+  isOpen = false,
+  onClose = () => {},
   cart,
   onRemoveItem,
   metodeBayar,

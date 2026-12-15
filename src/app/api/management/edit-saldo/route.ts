@@ -46,7 +46,13 @@ export async function POST(request: NextRequest) {
     if ("error" in auth) return auth.error;
 
     const body = await request.json();
-    const parsed = createAdjustmentSchema.safeParse(body);
+    const headerKey = request.headers.get("X-Idempotency-Key")?.trim();
+
+    const parsed = createAdjustmentSchema.safeParse({
+      ...body,
+      client_tx_id: headerKey || body.client_tx_id,
+    });
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.flatten() },
@@ -54,16 +60,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const nasabahUpdated = await updateSaldoManual(parsed.data, {
+    const result = await updateSaldoManual(parsed.data, {
       id: auth.user.id_user,
       role: auth.user.peran,
       unitId: auth.user.bank_sampah_id,
     });
 
-    return NextResponse.json({
-      message: "Saldo nasabah berhasil diperbarui",
-      data: nasabahUpdated,
-    });
+    return NextResponse.json(
+      {
+        message: result.is_duplicate
+          ? "Penyesuaian saldo sudah tercatat sebelumnya"
+          : "Saldo nasabah berhasil diperbarui",
+        data: result.data,
+      },
+      { status: result.is_duplicate ? 200 : 201 }
+    );
   } catch (e) {
     return handleError(e);
   }

@@ -13,6 +13,8 @@ export type RiwayatItem =
       jenis: "SETOR";
       id_setor: string;
       waktu: Date;
+      synced_at: Date | null;
+      is_offline_sync: boolean;
       total_rp: number;
       alasan_batal: string;
       is_cancelled: boolean;
@@ -31,7 +33,10 @@ export type RiwayatItem =
   | {
       jenis: "TARIK";
       id: string;
+      id_tarik: string;
       waktu: Date;
+      synced_at: Date | null;
+      is_offline_sync: boolean;
       catatan_tarik: string | null;
       jumlah_tarik: number;
       status: string;
@@ -50,6 +55,8 @@ export type RiwayatResult = {
 type SetorRow = {
   id_setor: string;
   waktu: Date;
+  synced_at: Date | null;
+  is_offline_sync: boolean;
   total_rp: string;
   alasan_batal: string;
   is_cancelled: boolean;
@@ -71,6 +78,8 @@ type DetailRow = {
 type TarikRow = {
   id_tarik: string;
   waktu: Date;
+  synced_at: Date | null;
+  is_offline_sync: boolean;
   catatan_tarik: string | null;
   jumlah_tarik: string;
   status: string;
@@ -88,8 +97,8 @@ async function fetchSetor(
 ): Promise<{ rows: SetorRow[]; total: number }> {
   const [rowsRes, countRes] = await Promise.all([
     db.execute<SetorRow>(sql`
-      SELECT id_setor, waktu, total_rp, alasan_batal, is_cancelled,
-             catatan_petugas, metode_bayar, tipe_setoran
+      SELECT id_setor, waktu, synced_at, is_offline_sync, total_rp, alasan_batal,
+             is_cancelled, catatan_petugas, metode_bayar, tipe_setoran
       FROM transaksi_setor
       WHERE nasabah_id = ${nasabahId}
       ORDER BY waktu DESC
@@ -111,7 +120,8 @@ async function fetchTarik(
 ): Promise<{ rows: TarikRow[]; total: number }> {
   const [rowsRes, countRes] = await Promise.all([
     db.execute<TarikRow>(sql`
-      SELECT id_tarik, waktu, catatan_tarik, jumlah_tarik, status
+      SELECT id_tarik, waktu, synced_at, is_offline_sync, catatan_tarik,
+             jumlah_tarik, status
       FROM transaksi_tarik
       WHERE nasabah_id = ${nasabahId}
       ORDER BY waktu DESC
@@ -126,10 +136,10 @@ async function fetchTarik(
   return { rows: rowsRes.rows, total: toNum(countRes.rows[0]?.total) };
 }
 
-async function fetchDetails(
-  setorIds: string[],
-): Promise<Map<string, DetailRow[]>> {
-  const map = new Map<string, DetailRow[]>();
+type DetailMap = Map<string, DetailRow[]>;
+
+async function fetchDetails(setorIds: string[]): Promise<DetailMap> {
+  const map: DetailMap = new Map();
   if (setorIds.length === 0) return map;
   const res = await db.execute<DetailRow>(sql`
     SELECT ds.setor_id, ds.nama_barang_snapshot, ds.berat, ds.harga_deal,
@@ -146,6 +156,7 @@ async function fetchDetails(
   return map;
 }
 
+
 function mapSetor(
   row: SetorRow,
   details: DetailRow[],
@@ -154,6 +165,8 @@ function mapSetor(
     jenis: "SETOR",
     id_setor: row.id_setor,
     waktu: row.waktu,
+    synced_at: row.synced_at ?? null,
+    is_offline_sync: Boolean(row.is_offline_sync),
     total_rp: toNum(row.total_rp),
     alasan_batal: row.alasan_batal,
     is_cancelled: row.is_cancelled,
@@ -177,7 +190,10 @@ function mapTarik(
   return {
     jenis: "TARIK",
     id: row.id_tarik,
+    id_tarik: row.id_tarik,
     waktu: row.waktu,
+    synced_at: row.synced_at ?? null,
+    is_offline_sync: Boolean(row.is_offline_sync),
     catatan_tarik: row.catatan_tarik,
     jumlah_tarik: toNum(row.jumlah_tarik),
     status: row.status,
@@ -241,8 +257,9 @@ export async function getNasabahHistory(
     setorIds.length === 0
       ? { rows: [] }
       : await db.execute<SetorRow>(sql`
-          SELECT id_setor, waktu, total_rp, alasan_batal, is_cancelled,
-                 catatan_petugas, metode_bayar, tipe_setoran
+          SELECT id_setor, waktu, synced_at, is_offline_sync, total_rp,
+                 alasan_batal, is_cancelled, catatan_petugas, metode_bayar,
+                 tipe_setoran
           FROM transaksi_setor
           WHERE id_setor IN ${sql.raw(buildIdList(setorIds))}
         `);
@@ -251,7 +268,8 @@ export async function getNasabahHistory(
     tarikIds.length === 0
       ? { rows: [] }
       : await db.execute<TarikRow>(sql`
-          SELECT id_tarik, waktu, catatan_tarik, jumlah_tarik, status
+          SELECT id_tarik, waktu, synced_at, is_offline_sync, catatan_tarik,
+                 jumlah_tarik, status
           FROM transaksi_tarik
           WHERE id_tarik IN ${sql.raw(buildIdList(tarikIds))}
         `);

@@ -24,21 +24,38 @@ import {
   STORE_NASABAH,
   STORE_HARGA,
 } from "@/lib/offlineQueue";
+import { useNetwork } from "@/context/NetworkContext";
+import type {
+  NasabahMaster,
+  BarangMaster,
+  CartItem,
+  SetorPayload,
+} from "@/types/transaksi";
 
 export default function InputSetorPage() {
-  const { id } = useParams();
+  const params = useParams();
+  const id = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [isOffline, setIsOffline] = useState(false);
+  const {
+    isOffline,
+    isDegraded,
+    canMutateOnline,
+    reportNetworkSuccess,
+    reportNetworkFailure,
+  } = useNetwork();
+
   const [activeCategory, setActiveCategory] = useState("SEMUA");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
 
   const [metodeBayar, setMetodeBayar] = useState("TABUNG");
   const [catatan, setCatatan] = useState("");
-  const [cart, setCart] = useState([]);
-  const [selectedBarang, setSelectedBarang] = useState(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [selectedBarang, setSelectedBarang] = useState<BarangMaster | null>(
+    null,
+  );
   const [tempItem, setTempItem] = useState({
     berat: "",
     tipe_harga: "SISTEM",
@@ -49,21 +66,7 @@ export default function InputSetorPage() {
   const [showCart, setShowCart] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
-  // Deteksi status koneksi jaringan secara real-time
-  useEffect(() => {
-    const updateOnlineStatus = () => {
-      setIsOffline(typeof window !== "undefined" && !navigator.onLine);
-    };
-    updateOnlineStatus();
-    window.addEventListener("online", updateOnlineStatus);
-    window.addEventListener("offline", updateOnlineStatus);
-    return () => {
-      window.removeEventListener("online", updateOnlineStatus);
-      window.removeEventListener("offline", updateOnlineStatus);
-    };
-  }, []);
-
-  // Debounce input pencarian 400ms
+  // Debounce 400ms agar filter lokal tidak memicu re-render berulang saat mengetik cepat
   useEffect(() => {
     const timer = setTimeout(() => {
       setAppliedSearch(searchInput.trim().toLowerCase());
@@ -71,54 +74,65 @@ export default function InputSetorPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // ── Data Fetching dengan TanStack Query + Fallback IndexedDB ──────────────
-
+  // TanStack Query offlineFirst + fallback langsung ke IndexedDB saat offline/sinyal putus
   const { data: initialData, isLoading: loadingData } = useQuery({
     queryKey: ["input-setor-init", id, isOffline],
     enabled: Boolean(id),
+    networkMode: "offlineFirst",
     staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
-      // Mode Offline: Ambil dari IndexedDB
-      if (typeof window !== "undefined" && !navigator.onLine) {
-        const [cachedNasabahList, cachedHargaList] = await Promise.all([
-          getMasterData(STORE_NASABAH),
-          getMasterData(STORE_HARGA),
-        ]);
+      if (!id) return { nasabah: null, barangList: [] as BarangMaster[] };
 
-        const safeNasabahList = Array.isArray(cachedNasabahList)
-          ? cachedNasabahList
-          : [];
-        const targetNasabah = safeNasabahList.find(
+      const readOfflineCache = async () => {
+        const [cachedNasabah, cachedHarga] = await Promise.all([
+          getMasterData<NasabahMaster>(STORE_NASABAH),
+          getMasterData<BarangMaster>(STORE_HARGA),
+        ]);
+        const target = (Array.isArray(cachedNasabah) ? cachedNasabah : []).find(
           (n) => Number(n.id_user) === Number(id),
         );
-
-        toast.info("Menggunakan data cache offline");
         return {
-          nasabah: targetNasabah || { nama_lengkap: "Nasabah (Mode Offline)" },
-          barangList: Array.isArray(cachedHargaList) ? cachedHargaList : [],
+          nasabah: target || { nama_lengkap: `Nasabah #${id}` },
+          barangList: Array.isArray(cachedHarga) ? cachedHarga : [],
         };
-      }
-
-      // Mode Online: Fetch API dengan AbortSignal
-      const token = localStorage.getItem("bs_token");
-      const headers = { Authorization: `Bearer ${token}` };
-
-      const [resN, resB] = await Promise.all([
-        fetch(`/api/users/petugas/detail-nasabah/${id}`, { headers, signal }),
-        fetch("/api/master-data/master-sampah", { headers, signal }),
-      ]);
-
-      if (!resN.ok || !resB.ok) {
-        throw new Error("Gagal memuat data nasabah dan katalog sampah");
-      }
-
-      const [nData, bData] = await Promise.all([resN.json(), resB.json()]);
-      const rawBarang = bData?.data?.data ?? bData?.data ?? [];
-
-      return {
-        nasabah: nData?.nasabah || null,
-        barangList: Array.isArray(rawBarang) ? rawBarang : [],
       };
+
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        return readOfflineCache();
+      }
+
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
+      const headers = { Authorization: `Bearer ${token}` };
+      const start = performance.now();
+
+      try {
+        const [resN, resB] = await Promise.all([
+          fetch(`/api/users/petugas/detail-nasabah/${id}`, { headers, signal }),
+          fetch("/api/master-data/master-sampah", { headers, signal }),
+        ]);
+
+        if (!resN.ok || !resB.ok) {
+          throw new Error("Gagal memuat data nasabah dan katalog sampah");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        const [nData, bData] = await Promise.all([resN.json(), resB.json()]);
+        const rawBarang = bData?.data?.data ?? bData?.data ?? [];
+
+        return {
+          nasabah: (nData?.nasabah as NasabahMaster) || null,
+          barangList: Array.isArray(rawBarang)
+            ? (rawBarang as BarangMaster[])
+            : [],
+        };
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        reportNetworkFailure();
+        toast.info("Koneksi lambat/terputus, menggunakan cache offline");
+        return readOfflineCache();
+      }
     },
   });
 
@@ -127,37 +141,54 @@ export default function InputSetorPage() {
     ? initialData.barangList
     : [];
 
-  // ── Mutasi Submit Setoran (Online API & Offline Queue) ────────────────────
-
+  // Mutasi Setoran: UUID v4 tetap untuk X-Idempotency-Key + fallback queue saat jaringan gagal
   const setorMutation = useMutation({
-    mutationFn: async (payload) => {
-      // Simpan ke antrean offline jika jaringan terputus
-      if (typeof window !== "undefined" && !navigator.onLine) {
-        await queueTransaction({
-          type: "SETOR",
-          endpoint: "/api/transaksi/setor",
-          payload,
-          nasabah_name: nasabah?.nama_lengkap || `Nasabah #${id}`,
-          created_at: new Date().toISOString(),
-        });
+    networkMode: "offlineFirst",
+    mutationFn: async (payload: SetorPayload) => {
+      const localId = crypto.randomUUID();
+
+      if (!canMutateOnline) {
+        await queueTransaction(payload, "SETOR", localId);
         return { offlineQueued: true };
       }
 
-      const token = localStorage.getItem("bs_token");
-      const res = await fetch("/api/transaksi/setor", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
+      const start = performance.now();
 
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Gagal memproses transaksi setoran");
+      try {
+        const res = await fetch("/api/transaksi/setor", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            "X-Idempotency-Key": localId,
+          },
+          body: JSON.stringify(payload),
+        });
+
+        const result = await res.json();
+        if (!res.ok) {
+          // Error validasi 4xx dari server jangan masuk antrean offline agar tidak loop gagal saat sync
+          if (res.status >= 400 && res.status < 500) {
+            throw new Error(
+              result.error || "Gagal memproses transaksi setoran",
+            );
+          }
+          throw new Error(result.error || "Server error");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        return { offlineQueued: false, data: result };
+      } catch (err) {
+        // TypeError menandakan koneksi terputus saat request berjalan -> selamatkan ke antrean
+        if (err instanceof TypeError) {
+          reportNetworkFailure();
+          await queueTransaction(payload, "SETOR", localId);
+          return { offlineQueued: true };
+        }
+        throw err;
       }
-      return result;
     },
     onSuccess: async (result) => {
       setCart([]);
@@ -166,27 +197,32 @@ export default function InputSetorPage() {
 
       if (result?.offlineQueued) {
         toast.success(
-          "Koneksi terputus. Transaksi masuk antrean offline dan akan disinkronkan otomatis.",
+          "Transaksi disimpan ke antrean offline dan akan disinkronkan otomatis saat sinyal stabil.",
         );
       } else {
-        toast.success("Transaksi setoran berhasil disimpan!");
-        await queryClient.invalidateQueries({
-          queryKey: ["petugas-detail-nasabah", String(id)],
-        });
+        toast.success("Transaksi setoran berhasil disimpan");
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["petugas-detail-nasabah", String(id)],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["petugas-nasabah"],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["transaksi-riwayat"],
+          }),
+        ]);
       }
 
       router.push(`/dashboard/petugas/detail-nasabah/${id}`);
     },
-
-    onError: (error) => {
+    onError: (error: Error) => {
       setShowConfirmModal(false);
       toast.error(error.message || "Terjadi kesalahan saat menyimpan setoran");
     },
   });
 
-  // ── Cart & Item Logic ──────────────────────────────────────────────────────
-
-  const handleBarangClick = (barang) => {
+  const handleBarangClick = (barang: BarangMaster) => {
     setSelectedBarang(barang);
     setTempItem((prev) => ({
       ...prev,
@@ -196,7 +232,7 @@ export default function InputSetorPage() {
     }));
   };
 
-  const getHargaByTipe = (tipe) => {
+  const getHargaByTipe = (tipe: string): number | null => {
     if (!selectedBarang) return 0;
     if (tipe === "SISTEM") {
       return Number(selectedBarang.harga_pusat ?? selectedBarang.harga_aktif);
@@ -221,12 +257,14 @@ export default function InputSetorPage() {
       return;
     }
 
-    const hargaDeal =
+    const rawHarga =
       tempItem.tipe_harga === "CUSTOM"
         ? Number(tempItem.harga_manual)
-        : Number(getHargaByTipe(tempItem.tipe_harga));
+        : getHargaByTipe(tempItem.tipe_harga);
 
-    if (isNaN(hargaDeal) || hargaDeal === null || hargaDeal <= 0) {
+    const hargaDeal = Number(rawHarga);
+
+    if (rawHarga === null || isNaN(hargaDeal) || hargaDeal <= 0) {
       toast.error("Harga tidak valid atau belum ditetapkan");
       return;
     }
@@ -262,17 +300,19 @@ export default function InputSetorPage() {
   };
 
   const submitSemuaSetoran = () => {
+    if (setorMutation.isPending) return;
     if (cart.length === 0) {
       toast.error("Keranjang setoran masih kosong");
       return;
     }
 
     const tipeSetoranUtama = cart[0]?.tipe_setoran || "COMMUNITY";
-    const payload = {
+    setorMutation.mutate({
       nasabah_id: Number(id),
       metode_bayar: metodeBayar,
       catatan_petugas: catatan.trim(),
       tipe_setoran: tipeSetoranUtama,
+      waktu: new Date().toISOString(),
       items: cart.map((item) => ({
         barang_id: item.barang_id,
         berat: Number(item.berat),
@@ -280,12 +320,10 @@ export default function InputSetorPage() {
         harga_manual: Number(item.harga_manual) || 0,
         tipe_setoran: item.tipe_setoran || tipeSetoranUtama,
       })),
-    };
-
-    setorMutation.mutate(payload);
+    });
   };
 
-  const removeFromCart = (idx) => {
+  const removeFromCart = (idx: number) => {
     setCart((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -318,11 +356,8 @@ export default function InputSetorPage() {
     loading: setorMutation.isPending,
   };
 
-  // ── Render ─────────────────────────────────────────────────────────────────
-
   return (
     <div className="p-5 md:p-6 w-full space-y-5 pb-24 lg:pb-6">
-      {/* Header Halaman */}
       <div className="flex items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 shadow-2xs">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -339,10 +374,10 @@ export default function InputSetorPage() {
               <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
                 Input Setoran Sampah
               </h1>
-              {isOffline && (
+              {!canMutateOnline && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60 shrink-0">
                   <WifiOff size={11} />
-                  Mode Offline
+                  {isDegraded ? "Sinyal Lambat (Antrean)" : "Mode Offline"}
                 </span>
               )}
             </div>
@@ -363,7 +398,6 @@ export default function InputSetorPage() {
           </div>
         </div>
 
-        {/* Tombol Keranjang Mobile */}
         <button
           type="button"
           onClick={() => setShowCart(true)}
@@ -379,11 +413,8 @@ export default function InputSetorPage() {
         </button>
       </div>
 
-      {/* Konten Utama: Katalog + Panel Keranjang */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Kolom Kiri: Pencarian, Kategori & Daftar Sampah */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Search Bar */}
           <div className="relative">
             <Search
               size={15}
@@ -411,15 +442,12 @@ export default function InputSetorPage() {
             )}
           </div>
 
-          {/* Filter Kategori */}
           <CategoryTabs
             activeCategory={activeCategory}
             onCategoryChange={setActiveCategory}
           />
 
-          {/* Tabel/Daftar Master Barang */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-            {/* Header Kolom */}
             <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Jenis Sampah
@@ -429,7 +457,6 @@ export default function InputSetorPage() {
               </span>
             </div>
 
-            {/* Isi Daftar */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80 overflow-y-auto max-h-[60vh]">
               {loadingData ? (
                 Array.from({ length: 8 }).map((_, i) => (
@@ -468,7 +495,6 @@ export default function InputSetorPage() {
               )}
             </div>
 
-            {/* Footer Informasi Jumlah Item */}
             {!loadingData && filteredBarang.length > 0 && (
               <div className="px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 flex items-center justify-between">
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
@@ -484,7 +510,6 @@ export default function InputSetorPage() {
           </div>
         </div>
 
-        {/* Kolom Kanan: Panel Keranjang Desktop */}
         <div className="hidden lg:block lg:col-span-4 sticky top-5">
           <Cart
             mode="panel"
@@ -494,7 +519,6 @@ export default function InputSetorPage() {
         </div>
       </div>
 
-      {/* Sticky Bottom Bar Khusus Mobile */}
       <div
         className={`fixed bottom-0 left-0 right-0 z-30 lg:hidden px-4 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 transition-transform duration-300 ${
           cart.length > 0 ? "translate-y-0" : "translate-y-full"
@@ -521,12 +545,11 @@ export default function InputSetorPage() {
         </button>
       </div>
 
-      {/* Sheet Detail & Input Berat Barang */}
       {selectedBarang && (
         <ItemDetailSheet
           barang={selectedBarang}
           tempItem={tempItem}
-          onTempItemChange={(changes) =>
+          onTempItemChange={(changes: Partial<typeof tempItem>) =>
             setTempItem((prev) => ({ ...prev, ...changes }))
           }
           onAddToCart={addToCart}
@@ -534,7 +557,6 @@ export default function InputSetorPage() {
         />
       )}
 
-      {/* Drawer Keranjang Mobile */}
       <div className="lg:hidden">
         <Cart
           mode="drawer"
@@ -548,7 +570,6 @@ export default function InputSetorPage() {
         />
       </div>
 
-      {/* Modal Konfirmasi Akhir */}
       <ConfirmSetorModal
         isOpen={showConfirmModal}
         onClose={() => setShowConfirmModal(false)}

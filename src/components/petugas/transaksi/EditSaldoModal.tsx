@@ -15,7 +15,20 @@ import {
   ShieldAlert,
   CheckCircle2,
   FileCheck2,
+  WifiOff,
 } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
+import {
+  queueTransaction,
+  getMasterData,
+  saveMasterData,
+  STORE_NASABAH,
+} from "@/lib/offlineQueue";
+import type {
+  EditSaldoPayload,
+  JenisAksiSaldo,
+  NasabahItem,
+} from "@/types/nasabah";
 
 const MAX_NOMINAL = 100_000_000;
 const MIN_ALASAN_LENGTH = 15;
@@ -29,12 +42,40 @@ const ALASAN_PRESETS = [
   "Hasil rekonsiliasi audit kas bulanan",
 ];
 
-const formatRupiah = (angka) =>
+interface EditSaldoModalProps {
+  isOpen: boolean;
+  onClose?: () => void;
+  nasabahId: number | string;
+  nasabahNama?: string;
+  nasabahSaldo?: number | string;
+  onSuccess?: () => void;
+}
+
+const formatRupiah = (angka: number | string) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
   }).format(Number(angka) || 0);
+
+async function updateNasabahCacheBalance(
+  nasabahId: number,
+  deltaSaldo: number,
+): Promise<void> {
+  try {
+    const cached = await getMasterData<NasabahItem>(STORE_NASABAH);
+    if (!Array.isArray(cached) || cached.length === 0) return;
+
+    const updated = cached.map((item) =>
+      Number(item.id) === nasabahId
+        ? { ...item, total_saldo: Math.max(0, Number(item.total_saldo || 0) + deltaSaldo) }
+        : item,
+    );
+    await saveMasterData(STORE_NASABAH, updated);
+  } catch {
+    // Silent fallback jika IndexedDB tidak tersedia
+  }
+}
 
 export default function EditSaldoModal({
   isOpen,
@@ -43,37 +84,83 @@ export default function EditSaldoModal({
   nasabahNama,
   nasabahSaldo,
   onSuccess,
-}) {
+}: EditSaldoModalProps) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({
+  const { isOffline, reportNetworkSuccess, reportNetworkFailure } =
+    useNetwork();
+
+  const [form, setForm] = useState<{
+    jenis_aksi: JenisAksiSaldo;
+    nominal: string;
+    alasan: string;
+  }>({
     jenis_aksi: "TAMBAH",
     nominal: "",
     alasan: "",
   });
   const [isConfirmed, setIsConfirmed] = useState(false);
 
-  const mutation = useMutation({
+  const mutation = useMutation<
+    { _offline?: boolean; message?: string },
+    Error,
+    EditSaldoPayload
+  >({
     mutationFn: async (payload) => {
-      const token = localStorage.getItem("bs_token");
-      const res = await fetch("/api/management/edit-saldo", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
+      const localId = crypto.randomUUID();
+      const deltaSaldo =
+        payload.jenis_aksi === "TAMBAH" ? payload.nominal : -payload.nominal;
 
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Gagal melakukan penyesuaian saldo");
+      // 1. Jika sedang offline, simpan ke antrean IndexedDB
+      if (isOffline || (typeof navigator !== "undefined" && !navigator.onLine)) {
+        await queueTransaction(payload, "ADJUSTMENT", localId);
+        await updateNasabahCacheBalance(payload.nasabah_id, deltaSaldo);
+        return { _offline: true };
       }
-      return result;
+
+      const token = localStorage.getItem("bs_token");
+      const start = performance.now();
+
+      try {
+        const res = await fetch("/api/management/edit-saldo", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+            "X-Idempotency-Key": localId,
+          },
+          body: JSON.stringify(payload),
+        });
+
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(result.error || "Gagal melakukan penyesuaian saldo");
+        }
+
+        reportNetworkSuccess(performance.now() - start);
+        await updateNasabahCacheBalance(payload.nasabah_id, deltaSaldo);
+        return result;
+      } catch (err) {
+        // Fallback otomatis ke antrean offline jika jaringan terputus mendadak (TypeError)
+        if (err instanceof TypeError) {
+          reportNetworkFailure();
+          await queueTransaction(payload, "ADJUSTMENT", localId);
+          await updateNasabahCacheBalance(payload.nasabah_id, deltaSaldo);
+          return { _offline: true };
+        }
+        throw err;
+      }
     },
-    onSuccess: () => {
-      toast.success("Penyesuaian saldo manual berhasil dicatat ke log audit");
+    onSuccess: (res) => {
+      if (res?._offline) {
+        toast.info(
+          "Mode offline: Penyesuaian saldo disimpan di antrean dan akan disinkronkan otomatis.",
+        );
+      } else {
+        toast.success("Penyesuaian saldo manual berhasil dicatat ke log audit");
+      }
       queryClient.invalidateQueries({ queryKey: ["nasabah"] });
       queryClient.invalidateQueries({ queryKey: ["transaksi"] });
+      queryClient.invalidateQueries({ queryKey: ["saldo-adjustments"] });
       setForm({ jenis_aksi: "TAMBAH", nominal: "", alasan: "" });
       setIsConfirmed(false);
       onSuccess?.();
@@ -91,7 +178,7 @@ export default function EditSaldoModal({
       return;
     }
 
-    const handleKeyDown = (e) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !mutation.isPending) {
         onClose?.();
       }
@@ -124,7 +211,7 @@ export default function EditSaldoModal({
     isAlasanValid &&
     isConfirmed;
 
-  const handleNominalChange = (rawVal) => {
+  const handleNominalChange = (rawVal: string | number) => {
     const clean = String(rawVal).replace(/[^0-9]/g, "");
     if (!clean) {
       setForm((prev) => ({ ...prev, nominal: "" }));
@@ -142,42 +229,47 @@ export default function EditSaldoModal({
           ? new Intl.NumberFormat("id-ID").format(numericValue)
           : "",
     }));
-    // Reset centang konfirmasi setiap kali nominal berubah agar admin mengecek ulang
     setIsConfirmed(false);
   };
 
-  const handleJenisChange = (jenis) => {
+  const handleJenisChange = (jenis: JenisAksiSaldo) => {
     setForm((prev) => ({ ...prev, jenis_aksi: jenis }));
     setIsConfirmed(false);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mutation.isPending) return;
 
     if (!nominalAngka || nominalAngka <= 0) {
-      return toast.error("Nominal harus diisi dan lebih dari Rp 0");
+      toast.error("Nominal harus diisi dan lebih dari Rp 0");
+      return;
     }
     if (nominalAngka > MAX_NOMINAL) {
-      return toast.error(`Nominal maksimal ${formatRupiah(MAX_NOMINAL)}`);
+      toast.error(`Nominal maksimal ${formatRupiah(MAX_NOMINAL)}`);
+      return;
     }
     if (isMinus) {
-      return toast.error("Saldo akhir tidak boleh minus");
+      toast.error("Saldo akhir tidak boleh minus");
+      return;
     }
     if (!isAlasanValid) {
-      return toast.error(
+      toast.error(
         `Alasan audit wajib diisi minimal ${MIN_ALASAN_LENGTH} karakter`,
       );
+      return;
     }
     if (!isConfirmed) {
-      return toast.error("Centang pernyataan konfirmasi audit terlebih dahulu");
+      toast.error("Centang pernyataan konfirmasi audit terlebih dahulu");
+      return;
     }
 
     mutation.mutate({
-      nasabah_id: parseInt(nasabahId, 10),
+      nasabah_id: parseInt(String(nasabahId), 10),
       jenis_aksi: form.jenis_aksi,
       nominal: nominalAngka,
       alasan: alasanTrimmed,
+      waktu: new Date().toISOString(),
     });
   };
 
@@ -204,7 +296,7 @@ export default function EditSaldoModal({
               <SlidersHorizontal className="w-4 h-4 text-amber-600 dark:text-amber-400" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3
                   id="edit-saldo-title"
                   className="text-[15px] font-bold text-slate-900 dark:text-white tracking-tight"
@@ -214,6 +306,12 @@ export default function EditSaldoModal({
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[10px] font-semibold uppercase tracking-wide">
                   Tercatat Audit
                 </span>
+                {isOffline && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+                    <WifiOff className="w-2.5 h-2.5" />
+                    Antrean Offline
+                  </span>
+                )}
               </div>
               <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5 truncate max-w-[310px]">
                 {nasabahNama ? `${nasabahNama} · ` : ""}
@@ -259,22 +357,24 @@ export default function EditSaldoModal({
                 Jenis Penyesuaian
               </label>
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700/60">
-                {[
-                  {
-                    value: "TAMBAH",
-                    label: "Tambah Saldo (+)",
-                    icon: TrendingUp,
-                    activeClass:
-                      "bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border-slate-200/80 dark:border-slate-700 shadow-2xs",
-                  },
-                  {
-                    value: "KURANG",
-                    label: "Kurangi Saldo (-)",
-                    icon: TrendingDown,
-                    activeClass:
-                      "bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 border-slate-200/80 dark:border-slate-700 shadow-2xs",
-                  },
-                ].map(({ value, label, icon: Icon, activeClass }) => {
+                {(
+                  [
+                    {
+                      value: "TAMBAH",
+                      label: "Tambah Saldo (+)",
+                      icon: TrendingUp,
+                      activeClass:
+                        "bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border-slate-200/80 dark:border-slate-700 shadow-2xs",
+                    },
+                    {
+                      value: "KURANG",
+                      label: "Kurangi Saldo (-)",
+                      icon: TrendingDown,
+                      activeClass:
+                        "bg-white dark:bg-slate-900 text-red-600 dark:text-red-400 border-slate-200/80 dark:border-slate-700 shadow-2xs",
+                    },
+                  ] as const
+                ).map(({ value, label, icon: Icon, activeClass }) => {
                   const isSelected = form.jenis_aksi === value;
                   return (
                     <button

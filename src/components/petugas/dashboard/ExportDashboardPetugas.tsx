@@ -5,16 +5,50 @@ import { toast } from "sonner";
 
 const LIST_KATEGORI = ["PLASTIK", "LOGAM", "KERTAS", "LAINNYA", "CAMPURAN"];
 
-const formatIDR = (val) => {
-  return new Intl.NumberFormat("id-ID", {
+export interface ExportDashboardHandle {
+  generateExcel: () => Promise<void>;
+  generatePDF: () => Promise<void>;
+}
+
+interface ExportDashboardPetugasProps {
+  data?: {
+    total_nasabah?: number;
+    gender_breakdown?: {
+      LAKI_LAKI?: { jumlah?: number; persen?: number };
+      PEREMPUAN?: { jumlah?: number; persen?: number };
+    };
+    total_kg?: number;
+    total_rp?: number;
+    per_kategori?: Record<string, number>;
+    sampah_terkumpul?: Array<{
+      nama_sampah?: string;
+      nama_barang?: string;
+      kategori_utama?: string;
+      total_berat?: number;
+      total_transaksi?: number;
+    }>;
+  };
+  startDate?: string;
+  endDate?: string;
+  category?: string;
+  unitName?: string;
+}
+
+const formatIDR = (val: unknown) =>
+  new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
   }).format(Number(val) || 0);
-};
 
-const ExportDashboardPetugas = forwardRef(
-  ({ data = {}, startDate, endDate, category, unitName = "BANK SAMPAH" }, ref) => {
+const ExportDashboardPetugas = forwardRef<
+  ExportDashboardHandle,
+  ExportDashboardPetugasProps
+>(
+  (
+    { data = {}, startDate, endDate, category, unitName = "BANK SAMPAH" },
+    ref,
+  ) => {
     const sampahList = Array.isArray(data?.sampah_terkumpul)
       ? data.sampah_terkumpul
       : [];
@@ -25,14 +59,13 @@ const ExportDashboardPetugas = forwardRef(
         : sampahList;
 
     useImperativeHandle(ref, () => ({
-      // === MESIN EXCEL (ON-DEMAND DYNAMIC IMPORT) ===
       async generateExcel() {
         const toastId = toast.loading("Menyiapkan file Excel...");
         try {
-          // Library xlsx hanya diunduh saat tombol Export Excel diklik
+          // On-demand dynamic import agar bundle awal halaman tetap ringan
           const XLSX = await import("xlsx");
 
-          const rows = [
+          const rows: (string | number)[][] = [
             [`LAPORAN OPERASIONAL ${unitName}`],
             [`Periode: ${startDate || "Semua"} s/d ${endDate || "Sekarang"}`],
             [`Kategori Filter: ${category || "SEMUA"}`],
@@ -76,7 +109,7 @@ const ExportDashboardPetugas = forwardRef(
           filteredSampah.forEach((item, idx) => {
             rows.push([
               idx + 1,
-              item.nama_sampah || "-",
+              item.nama_sampah || item.nama_barang || "-",
               item.kategori_utama || "LAINNYA",
               Number((Number(item.total_berat) || 0).toFixed(2)),
               Number(item.total_transaksi) || 0,
@@ -85,8 +118,7 @@ const ExportDashboardPetugas = forwardRef(
 
           const ws = XLSX.utils.aoa_to_sheet(rows);
 
-          // Atur lebar kolom otomatis berdasarkan header tabel detail
-          const colWidths = rows[headerRowIndex].map((_, colIndex) => {
+          ws["!cols"] = rows[headerRowIndex].map((_, colIndex) => {
             const maxLength = rows.reduce((max, row) => {
               const cellValue =
                 row[colIndex] !== undefined && row[colIndex] !== null
@@ -96,7 +128,6 @@ const ExportDashboardPetugas = forwardRef(
             }, 10);
             return { wch: Math.min(maxLength + 3, 45) };
           });
-          ws["!cols"] = colWidths;
 
           const wb = XLSX.utils.book_new();
           XLSX.utils.book_append_sheet(wb, ws, "Laporan_Bank_Sampah");
@@ -111,27 +142,28 @@ const ExportDashboardPetugas = forwardRef(
         }
       },
 
-      // === MESIN PDF (ON-DEMAND DYNAMIC IMPORT) ===
       async generatePDF() {
         const toastId = toast.loading("Menyiapkan dokumen PDF...");
         try {
-          // Library jsPDF & autoTable hanya diunduh saat tombol Export PDF diklik
           const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
             import("jspdf"),
             import("jspdf-autotable"),
           ]);
 
-          const doc = new jsPDF();
+          const doc = new jsPDF() as InstanceType<typeof jsPDF> & {
+            lastAutoTable?: { finalY: number };
+          };
+
           doc.setFontSize(16);
-          doc.setTextColor(5, 150, 105); // Emerald 600
+          doc.setTextColor(5, 150, 105);
           doc.text(`LAPORAN OPERASIONAL ${unitName}`, 14, 20);
 
           doc.setFontSize(10);
-          doc.setTextColor(100, 116, 139); // Slate 500
+          doc.setTextColor(100, 116, 139);
           doc.text(
             `Periode: ${startDate || "Semua"} s/d ${endDate || "Sekarang"}`,
             14,
-            28
+            28,
           );
           doc.text(`Kategori Filter: ${category || "SEMUA"}`, 14, 34);
 
@@ -158,7 +190,7 @@ const ExportDashboardPetugas = forwardRef(
           });
 
           autoTable(doc, {
-            startY: doc.lastAutoTable.finalY + 10,
+            startY: (doc.lastAutoTable?.finalY ?? 80) + 10,
             head: [["Kategori Utama", "Berat", "Satuan"]],
             body: LIST_KATEGORI.map((kat) => [
               kat,
@@ -166,25 +198,25 @@ const ExportDashboardPetugas = forwardRef(
               "kg",
             ]),
             theme: "grid",
-            headStyles: { fillColor: [51, 65, 85] }, // Slate 700
+            headStyles: { fillColor: [51, 65, 85] },
           });
 
           doc.setFontSize(11);
-          doc.setTextColor(15, 23, 42); // Slate 900
+          doc.setTextColor(15, 23, 42);
           doc.text(
             "Detail Sampah Terkumpul:",
             14,
-            doc.lastAutoTable.finalY + 12
+            (doc.lastAutoTable?.finalY ?? 130) + 12,
           );
 
           autoTable(doc, {
-            startY: doc.lastAutoTable.finalY + 17,
+            startY: (doc.lastAutoTable?.finalY ?? 130) + 17,
             head: [["No", "Nama Sampah", "Kategori", "Berat (kg)", "Transaksi"]],
             body:
               filteredSampah.length > 0
                 ? filteredSampah.map((item, idx) => [
                     idx + 1,
-                    item.nama_sampah || "-",
+                    item.nama_sampah || item.nama_barang || "-",
                     item.kategori_utama || "LAINNYA",
                     (Number(item.total_berat) || 0).toFixed(2),
                     item.total_transaksi || 0,
@@ -207,7 +239,7 @@ const ExportDashboardPetugas = forwardRef(
     }));
 
     return null;
-  }
+  },
 );
 
 ExportDashboardPetugas.displayName = "ExportDashboardPetugas";

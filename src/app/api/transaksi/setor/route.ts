@@ -10,7 +10,12 @@ export async function POST(request: Request) {
     if ("error" in auth) return auth.error;
 
     const body = await request.json();
-    const input = createSetoranSchema.parse(body);
+    const headerKey = request.headers.get("X-Idempotency-Key")?.trim();
+
+    const input = createSetoranSchema.parse({
+      ...body,
+      client_tx_id: headerKey || body.client_tx_id,
+    });
 
     const result = await createSetoranBulk(input, {
       id_user: auth.user.id_user,
@@ -19,8 +24,13 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(
-      { message: "Setoran berhasil dicatat", data: result },
-      { status: 201 },
+      {
+        message: result.is_duplicate
+          ? "Setoran sudah tercatat sebelumnya"
+          : "Setoran berhasil dicatat",
+        data: result.data,
+      },
+      { status: result.is_duplicate ? 200 : 201 },
     );
   } catch (e) {
     return handleError(e);

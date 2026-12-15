@@ -1,4 +1,4 @@
-const CACHE_NAME = "banksampah-v2";
+const CACHE_NAME = "banksampah-v3";
 
 const CORE_ASSETS = [
   "/offline.html",
@@ -7,23 +7,41 @@ const CORE_ASSETS = [
   "/web-app-manifest-512x512.png",
 ];
 
-// Install — pre-cache aset inti dengan aman (tidak menggagalkan seluruh SW jika 1 file terlambat)
+const DASHBOARD_ROUTES = [
+  "/dashboard/admin/dashboard",
+  "/dashboard/admin/daftar-petugas",
+  "/dashboard/admin/master-sampah",
+  "/dashboard/admin/unit-bank-sampah",
+  "/dashboard/nasabah/dashboard",
+  "/dashboard/nasabah/riwayat",
+  "/dashboard/nasabah/saldo-adjustments",
+  "/dashboard/petugas/dashboard",
+  "/dashboard/petugas/daftar-nasabah",
+  "/dashboard/petugas/harga-lokal",
+  "/dashboard/petugas/saldo-adjustments",
+  "/dashboard/petugas/transaksi",
+];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(
-        CORE_ASSETS.map((asset) =>
+      Promise.allSettled([
+        ...CORE_ASSETS.map((asset) =>
           fetch(asset, { cache: "no-store" })
             .then((res) => (res.ok ? cache.put(asset, res) : null))
             .catch(() => null)
-        )
-      )
+        ),
+        ...DASHBOARD_ROUTES.map((route) =>
+          fetch(route, { credentials: "same-origin" })
+            .then((res) => (res.ok && res.type === "basic" ? cache.put(route, res) : null))
+            .catch(() => null)
+        ),
+      ])
     )
   );
   self.skipWaiting();
 });
 
-// Activate — bersihkan seluruh cache versi lama secara otomatis
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -42,13 +60,10 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
-  // 1. Abaikan semua non-GET (POST, PUT, PATCH, DELETE, HEAD termasuk /ping.txt)
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
 
-  // 2. Abaikan cross-origin & seluruh endpoint /api/* maupun /ping.txt
-  // Data API wajib langsung ke server agar error jaringan akurat terdeteksi TanStack Query
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
@@ -57,7 +72,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Cache-First untuk aset statis hashed Next.js (/_next/static/*) & media lokal
+  // Cache-First untuk aset statis hashed Next.js (/_next/static/*) & media lokal
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/logos/") ||
@@ -78,33 +93,40 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 4. Network-First untuk navigasi halaman & rute Next.js lainnya
+  // Network-First dengan fallback cache menyeluruh untuk /dashboard/* (termasuk rute dinamis [id])
   event.respondWith(
     fetch(request)
       .then((response) => {
-        // Hanya simpan ke cache jika respon valid (200 OK) dan bukan opaque/error
         if (response.ok && response.type === "basic") {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
         }
         return response;
       })
-      .catch(() =>
-        caches.match(request).then((cached) => {
-          if (cached) return cached;
+      .catch(async () => {
+        const cachedExact = await caches.match(request, { ignoreSearch: true });
+        if (cachedExact) return cachedExact;
 
-          // Rute dashboard tetap dibiarkan gagal alami agar state UI offline lokal bekerja
-          if (url.pathname.startsWith("/dashboard/")) {
-            return Response.error();
+        if (url.pathname.startsWith("/dashboard/")) {
+          // Fallback ke parent route atau shell dashboard agar rute dinamis [id] tetap terbuka offline
+          const segments = url.pathname.split("/").filter(Boolean);
+          while (segments.length > 1) {
+            segments.pop();
+            const parentMatch = await caches.match("/" + segments.join("/"));
+            if (parentMatch) return parentMatch;
           }
+          const fallbackDashboard =
+            (await caches.match("/dashboard/petugas/dashboard")) ||
+            (await caches.match("/dashboard/nasabah/dashboard")) ||
+            (await caches.match("/dashboard/admin/dashboard"));
+          if (fallbackDashboard) return fallbackDashboard;
+        }
 
-          // Navigasi halaman luar saat offline diarahkan ke halaman fallback
-          if (request.mode === "navigate") {
-            return caches.match("/offline.html").then((res) => res || Response.error());
-          }
+        if (request.mode === "navigate") {
+          return (await caches.match("/offline.html")) || Response.error();
+        }
 
-          return Response.error();
-        })
-      )
+        return Response.error();
+      })
   );
 });
