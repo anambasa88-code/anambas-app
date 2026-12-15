@@ -1,11 +1,12 @@
 import { Users, Waves } from "lucide-react";
+import type { SetoranTipeSectionProps } from "@/types/nasabah-dashboard";
 
 export default function SetoranTipeSection({
   communityKg = 0,
   oceanDebrisKg = 0,
   totalKg = 0,
   formatKg,
-}) {
+}: SetoranTipeSectionProps) {
   const communityPct = totalKg > 0 ? (communityKg / totalKg) * 100 : 0;
   const oceanDebrisPct = totalKg > 0 ? (oceanDebrisKg / totalKg) * 100 : 0;
 

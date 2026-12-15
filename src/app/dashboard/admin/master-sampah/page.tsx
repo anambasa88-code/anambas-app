@@ -7,7 +7,6 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
-import MasterSampahModal from "@/components/admin/master-sampah/MasterSampahModal";
 import {
   Package,
   Plus,
@@ -23,9 +22,25 @@ import {
   Inbox,
   Loader2,
   X,
+  WifiOff,
+  type LucideIcon,
 } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
+import MasterSampahModal from "@/components/admin/master-sampah/MasterSampahModal";
+import type {
+  CategoryColorKey,
+  KategoriFilterTab,
+  KategoriSampah,
+  MasterSampahItem,
+  MasterSampahListResponse,
+} from "@/types/admin-master-sampah";
 
-const CATEGORIES = [
+const CATEGORIES: {
+  value: KategoriFilterTab;
+  label: string;
+  icon: LucideIcon;
+  color: CategoryColorKey;
+}[] = [
   { value: "SEMUA", label: "Semua", icon: LayoutGrid, color: "emerald" },
   { value: "PLASTIK", label: "Plastik", icon: Recycle, color: "sky" },
   { value: "KERTAS", label: "Kertas", icon: FileText, color: "emerald" },
@@ -35,7 +50,10 @@ const CATEGORIES = [
 ];
 
 // Palet Warna Kategori Sampah (Cool-Eco Analogous + Neutral Slate)
-const CATEGORY_STYLE = {
+const CATEGORY_STYLE: Record<
+  KategoriSampah,
+  { badge: string; dot: string }
+> = {
   PLASTIK: {
     badge:
       "bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-950/60 dark:text-sky-400 dark:border-sky-800/60",
@@ -63,7 +81,7 @@ const CATEGORY_STYLE = {
   },
 };
 
-const TAB_ACTIVE_STYLE = {
+const TAB_ACTIVE_STYLE: Record<CategoryColorKey, string> = {
   emerald:
     "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-800",
   sky:
@@ -79,11 +97,13 @@ const TAB_ACTIVE_STYLE = {
 const ITEMS_PER_PAGE = 20;
 
 const handleAuthRedirect = () => {
-  localStorage.clear();
-  window.location.href = "/auth/login";
+  if (typeof window !== "undefined") {
+    localStorage.clear();
+    window.location.href = "/auth/login";
+  }
 };
 
-const formatRupiah = (num) => {
+const formatRupiah = (num: number | string | undefined) => {
   const value = Number(num) || 0;
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -92,10 +112,14 @@ const formatRupiah = (num) => {
   }).format(value);
 };
 
-async function fetchMasterSampah({ queryKey, signal }) {
-  const [, { activeTab, appliedSearch, currentPage }] = queryKey;
-
-  const token = localStorage.getItem("bs_token");
+async function fetchMasterSampah(
+  activeTab: KategoriFilterTab,
+  appliedSearch: string,
+  currentPage: number,
+  signal?: AbortSignal
+): Promise<MasterSampahListResponse> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
   if (!token) {
     handleAuthRedirect();
     throw new Error("Token tidak ditemukan, silakan login ulang");
@@ -132,22 +156,34 @@ async function fetchMasterSampah({ queryKey, signal }) {
   }
 
   const json = await res.json();
+  const payload = json?.data;
+
+  // Mendukung baik kontrak { data: [...], total } maupun { data: { data: [...], total } }
+  if (Array.isArray(payload)) {
+    return {
+      data: payload,
+      total: Number(json?.total ?? payload.length) || 0,
+    };
+  }
+
   return {
-    data: Array.isArray(json?.data) ? json.data : [],
-    total: Number(json?.total) || 0,
+    data: Array.isArray(payload?.data) ? payload.data : [],
+    total: Number(payload?.total ?? json?.total ?? 0) || 0,
   };
 }
 
 export default function MasterSampahPage() {
   const queryClient = useQueryClient();
+  const { isOnline, canMutateOnline } = useNetwork();
+  const onlineReady = canMutateOnline ?? isOnline;
 
-  const [activeTab, setActiveTab] = useState("SEMUA");
-  const [searchInput, setSearchInput] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [activeTab, setActiveTab] = useState<KategoriFilterTab>("SEMUA");
+  const [searchInput, setSearchInput] = useState<string>("");
+  const [appliedSearch, setAppliedSearch] = useState<string>("");
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
-  const [showModal, setShowModal] = useState(false);
-  const [editData, setEditData] = useState(null);
+  const [showModal, setShowModal] = useState<boolean>(false);
+  const [editData, setEditData] = useState<MasterSampahItem | null>(null);
 
   // Debounce input pencarian 450ms sebelum mengubah queryKey aktif
   useEffect(() => {
@@ -170,24 +206,32 @@ export default function MasterSampahPage() {
     isFetching,
     isError,
     error,
-  } = useQuery({
+  } = useQuery<MasterSampahListResponse>({
     queryKey: ["admin-master-sampah", { activeTab, appliedSearch, currentPage }],
-    queryFn: fetchMasterSampah,
+    queryFn: ({ signal }) =>
+      fetchMasterSampah(activeTab, appliedSearch, currentPage, signal),
+    networkMode: "offlineFirst",
     placeholderData: keepPreviousData,
     staleTime: 60 * 1000,
+    gcTime: 1000 * 60 * 60 * 24,
+    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
-    if (isError && error) {
-      toast.error(error.message || "Gagal memuat data master sampah");
+    if (isError && error && onlineReady) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Gagal memuat data master sampah"
+      );
     }
-  }, [isError, error]);
+  }, [isError, error, onlineReady]);
 
   const dataList = Array.isArray(response.data) ? response.data : [];
   const totalData = response.total || 0;
   const totalPages = Math.ceil(totalData / ITEMS_PER_PAGE);
 
-  const handleTabChange = (catValue) => {
+  const handleTabChange = (catValue: KategoriFilterTab) => {
     setActiveTab(catValue);
     setCurrentPage(1);
   };
@@ -198,12 +242,16 @@ export default function MasterSampahPage() {
     setCurrentPage(1);
   };
 
-  const handleEdit = (item) => {
+  const handleEdit = (item: MasterSampahItem) => {
+    if (!onlineReady) {
+      toast.warning("Ubah master sampah dan harga hanya tersedia saat online.");
+      return;
+    }
     setEditData(item);
     setShowModal(true);
   };
 
-  const handleModalClose = (shouldRefresh) => {
+  const handleModalClose = (shouldRefresh?: boolean) => {
     setShowModal(false);
     setEditData(null);
     if (shouldRefresh) {
@@ -251,13 +299,19 @@ export default function MasterSampahPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Master Sampah
             </h1>
             <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
               {totalData} Barang
             </span>
+            {!onlineReady && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/50 rounded-full">
+                <WifiOff className="w-3 h-3" />
+                Mode Cache Offline
+              </span>
+            )}
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
             Katalog jenis sampah beserta standar harga pusat dan rentang batas unit
@@ -266,11 +320,17 @@ export default function MasterSampahPage() {
 
         <button
           type="button"
+          disabled={!onlineReady}
+          title={
+            !onlineReady
+              ? "Tambah barang membutuhkan koneksi online"
+              : "Tambah Barang"
+          }
           onClick={() => {
             setEditData(null);
             setShowModal(true);
           }}
-          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium rounded-lg shadow-2xs transition-colors shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed text-white text-[12px] font-medium rounded-lg shadow-2xs transition-colors shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           Tambah Barang
@@ -437,9 +497,14 @@ export default function MasterSampahPage() {
                     <div className="flex justify-end">
                       <button
                         type="button"
+                        disabled={!onlineReady}
                         onClick={() => handleEdit(item)}
-                        className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
-                        title="Edit Barang"
+                        className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                        title={
+                          !onlineReady
+                            ? "Edit tidak tersedia saat offline"
+                            : "Edit Barang"
+                        }
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -498,9 +563,14 @@ export default function MasterSampahPage() {
 
                     <button
                       type="button"
+                      disabled={!onlineReady}
                       onClick={() => handleEdit(item)}
-                      className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors shrink-0"
-                      title="Edit"
+                      className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 disabled:opacity-40 disabled:pointer-events-none transition-colors shrink-0"
+                      title={
+                        !onlineReady
+                          ? "Edit tidak tersedia saat offline"
+                          : "Edit"
+                      }
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>

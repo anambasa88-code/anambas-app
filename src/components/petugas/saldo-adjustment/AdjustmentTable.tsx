@@ -79,8 +79,9 @@ export function AdjustmentTable({
                 <td className="py-3.5 px-4 text-center">
                   <div className="h-3.5 w-5 mx-auto bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
                 </td>
-                <td className="py-3.5 px-4">
+                <td className="py-3.5 px-4 space-y-1.5">
                   <div className="h-3.5 w-28 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
+                  <div className="h-2.5 w-24 bg-slate-100 dark:bg-slate-800/60 rounded animate-pulse" />
                 </td>
                 <td className="py-3.5 px-4 space-y-1.5">
                   <div className="h-3.5 w-32 bg-slate-200/70 dark:bg-slate-800 rounded animate-pulse" />
@@ -169,12 +170,14 @@ export function AdjustmentTable({
                     <div className="text-slate-600 dark:text-slate-400">
                       {formatWaktuWIB(item.waktu)}
                     </div>
-                    {item.is_offline_sync && item.synced_at && (
-                      <div className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        <CloudCheck className="w-3 h-3 shrink-0" />
-                        <span>Tersimpan Server: {formatWaktuWIB(item.synced_at)}</span>
-                      </div>
-                    )}
+                    <div className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      <CloudCheck className="w-3 h-3 shrink-0" />
+                      <span>
+                        {item.is_offline_sync && item.synced_at
+                          ? `Tersimpan Server: ${formatWaktuWIB(item.synced_at)}`
+                          : "Tersimpan di Server"}
+                      </span>
+                    </div>
                   </td>
 
                   <td className="py-3.5 px-4">

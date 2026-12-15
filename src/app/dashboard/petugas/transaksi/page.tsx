@@ -1,10 +1,19 @@
 "use client";
 
-import { useState, useRef, useMemo } from "react";
-import { useQuery, useMutation, useQueryClient, keepPreviousData, } from "@tanstack/react-query";
+import { useState, useRef, useMemo, useCallback } from "react";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RefreshCw, Package, WifiOff } from "lucide-react";
-import type { TransaksiFilterState, TransaksiItem, TransaksiListResponse, } from "@/types/transaksi";
+import type {
+  TransaksiFilterState,
+  TransaksiItem,
+  TransaksiListResponse,
+} from "@/types/transaksi";
 import { useNetwork } from "@/context/NetworkContext";
 import { getPendingTransactions } from "@/lib/offlineQueue";
 import ExportButtons from "@/components/ExportButtons";
@@ -31,7 +40,6 @@ const formatRupiah = (amount: number | string | null | undefined): string =>
     minimumFractionDigits: 0,
   }).format(Number(amount) || 0);
 
-// Wrapper kompatibel TypeScript untuk komponen JS dengan signature props dinamis
 const ExportRiwayatTransaksiView = ExportRiwayatTransaksi as React.ComponentType<
   Record<string, unknown> & { ref?: React.Ref<HTMLDivElement> }
 >;
@@ -42,8 +50,6 @@ export default function TransaksiPage() {
   const exportRef = useRef<HTMLDivElement>(null);
 
   const [page, setPage] = useState<number>(1);
-  const [draftFilters, setDraftFilters] =
-    useState<TransaksiFilterState>(DEFAULT_FILTERS);
   const [appliedFilters, setAppliedFilters] =
     useState<TransaksiFilterState>(DEFAULT_FILTERS);
 
@@ -69,15 +75,16 @@ export default function TransaksiPage() {
         );
       }
     } catch {
-      // Abaikan jika JSON profil tidak tersedia
+      return "BANK SAMPAH";
     }
     return "BANK SAMPAH";
   }, []);
 
-  // ── Query Antrean Offline Lokal (Pending Sync) ─────────────────────────────
   const { data: pendingOfflineItems = [] } = useQuery<TransaksiItem[]>({
     queryKey: ["offline-queue-transaksi"],
+    networkMode: "offlineFirst",
     staleTime: 1000 * 10,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       try {
         const queue = await getPendingTransactions();
@@ -124,7 +131,6 @@ export default function TransaksiPage() {
     },
   });
 
-  // ── Query Daftar Transaksi ─────────────────────────────────────────────────
   const {
     data: transaksiResponse,
     isLoading,
@@ -132,8 +138,10 @@ export default function TransaksiPage() {
     refetch,
   } = useQuery<TransaksiListResponse>({
     queryKey: ["petugas-transaksi-daftar", page, appliedFilters],
+    networkMode: "offlineFirst",
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 2,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const token =
         typeof window !== "undefined" ? localStorage.getItem("bs_token") : "";
@@ -208,7 +216,6 @@ export default function TransaksiPage() {
     limit: LIMIT,
   };
 
-  // ── Mutasi Pembatalan Transaksi ────────────────────────────────────────────
   const cancelMutation = useMutation({
     mutationFn: async ({
       item,
@@ -268,7 +275,6 @@ export default function TransaksiPage() {
     },
   });
 
-  // ── Handlers & Derived Data ────────────────────────────────────────────────
   const handleCancelTransaksi = (item: TransaksiItem) => {
     if (item?.is_offline_pending) {
       toast.warning(
@@ -291,26 +297,21 @@ export default function TransaksiPage() {
     cancelMutation.mutate({ item, alasan });
   };
 
-  const handleDraftChange = <K extends keyof TransaksiFilterState>(
-    key: K,
-    value: TransaksiFilterState[K],
-  ) => {
-    setDraftFilters((prev) => ({ ...prev, [key]: value }));
-  };
+  const handleChangeFilter = useCallback(
+    <K extends keyof TransaksiFilterState>(
+      key: K,
+      value: TransaksiFilterState[K],
+    ) => {
+      setPage(1);
+      setAppliedFilters((prev) => ({ ...prev, [key]: value }));
+    },
+    [],
+  );
 
-  const handleApplyFilters = () => {
+  const handleResetFilters = useCallback(() => {
     setPage(1);
-    setAppliedFilters({
-      ...draftFilters,
-      search: (draftFilters.search || "").trim(),
-    });
-  };
-
-  const handleResetFilters = () => {
-    setPage(1);
-    setDraftFilters(DEFAULT_FILTERS);
     setAppliedFilters(DEFAULT_FILTERS);
-  };
+  }, []);
 
   const handleManualRefresh = async () => {
     if (!canMutateOnline) {
@@ -354,10 +355,8 @@ export default function TransaksiPage() {
     }));
   }, [safeItems, pendingOfflineItems, page, activeFilterCount]);
 
-  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <div className="p-5 md:p-6 w-full space-y-4">
-      {/* Komponen Export Tersembunyi */}
       <ExportRiwayatTransaksiView
         ref={exportRef}
         data={finalDisplayData}
@@ -365,7 +364,6 @@ export default function TransaksiPage() {
         unitName={unitName}
       />
 
-      {/* Header Halaman */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-4 md:p-5 shadow-2xs">
         <div className="flex items-start sm:items-center gap-3">
           <div className="w-9 h-9 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -386,7 +384,7 @@ export default function TransaksiPage() {
                 </span>
               )}
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium tabular-nums bg-sky-50/80 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 border border-sky-200/80 dark:border-sky-800/60">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium tabular-nums bg-emerald-50/90 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60">
                   {activeFilterCount} filter aktif
                 </span>
               )}
@@ -398,7 +396,6 @@ export default function TransaksiPage() {
           </div>
         </div>
 
-        {/* Toolbar Aksi menggunakan Shared ExportButtons */}
         <div className="flex items-center gap-2 flex-wrap">
           <ExportButtons exportRef={exportRef} />
 
@@ -418,17 +415,13 @@ export default function TransaksiPage() {
         </div>
       </div>
 
-      {/* Toolbar Filter Satu Baris */}
       <TransaksiFilterPanel
-        draftFilters={draftFilters}
-        appliedFilters={appliedFilters}
-        onDraftChange={handleDraftChange}
-        onApply={handleApplyFilters}
+        filters={appliedFilters}
+        onChangeFilter={handleChangeFilter}
         onReset={handleResetFilters}
         isFetching={isFetching}
       />
 
-      {/* Tabel Transaksi */}
       <TransaksiTable
         data={finalDisplayData}
         loading={isLoading}
@@ -444,7 +437,6 @@ export default function TransaksiPage() {
         formatRupiah={formatRupiah}
       />
 
-      {/* Modal Detail Transaksi */}
       <DetailTransaksiModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -452,7 +444,6 @@ export default function TransaksiPage() {
         formatRupiah={formatRupiah}
       />
 
-      {/* Modal Pembatalan Transaksi */}
       <CancelTransaksiModal
         isOpen={isCancelModalOpen}
         onClose={() => {

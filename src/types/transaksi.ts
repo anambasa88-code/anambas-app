@@ -1,3 +1,11 @@
+import type { LucideIcon } from "lucide-react";
+
+export interface CategoryTabConfig {
+  value: string;
+  label: string;
+  icon: LucideIcon;
+}
+
 export interface NasabahMaster {
   id_user?: number;
   nama_lengkap?: string;

@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useState, useRef, useMemo } from "react";
+import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { RefreshCw, FileSpreadsheet, WifiOff } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
 import ExportDashboardAdmin from "@/components/admin/dashboard/ExportDashboardAdmin";
 import DashboardStatsCard from "@/components/admin/dashboard/DashboardStatsCard";
 import UnitPerformanceChart from "@/components/admin/dashboard/UnitPerformanceChart";
@@ -10,9 +13,10 @@ import ExportButtons from "@/components/ExportButtons";
 import GlobalSampahTable from "@/components/admin/dashboard/GlobalSampahTable";
 import TrendChart from "@/components/admin/dashboard/TrendChart";
 import MaterialAnalyticsChart from "@/components/admin/dashboard/MaterialAnalyticsChart";
-import { RefreshCw, FileSpreadsheet } from "lucide-react";
+import type { AdminDashboardResponse, DashboardFilterState, DashboardGranularity, ExportDashboardAdminHandle, } from "@/types/dashboard";
 
-const INITIAL_FILTERS = {
+
+const INITIAL_FILTERS: DashboardFilterState = {
   mode: "DATE",
   startDate: "",
   endDate: "",
@@ -20,7 +24,7 @@ const INITIAL_FILTERS = {
   endMonth: "",
 };
 
-const INITIAL_DATA = {
+const INITIAL_DATA: AdminDashboardResponse = {
   global: {
     total_kg: 0,
     total_rp: 0,
@@ -40,152 +44,126 @@ const INITIAL_DATA = {
   trend: [],
 };
 
-export default function AdminDashboard() {
-  const exportRef = useRef();
-  const abortControllerRef = useRef(null);
+async function fetchAdminDashboard(
+  filters: DashboardFilterState,
+  granularity: DashboardGranularity,
+  signal?: AbortSignal
+): Promise<AdminDashboardResponse> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+  if (!token) {
+    throw new Error("Token tidak ditemukan, silakan login ulang.");
+  }
 
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("SEMUA");
-  const [granularity, setGranularity] = useState("day"); // "day" | "week" | "month"
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState(INITIAL_FILTERS);
-  const [data, setData] = useState(INITIAL_DATA);
+  const params = new URLSearchParams();
+  params.append("granularity", granularity);
 
-  const allGlobalSampah = data.global?.sampah_terkumpul || [];
+  if (filters.mode === "DATE") {
+    if (filters.startDate) params.append("startDate", filters.startDate);
+    if (filters.endDate) params.append("endDate", filters.endDate);
+  } else {
+    if (filters.startMonth) {
+      params.append("startDate", `${filters.startMonth}-01`);
+    }
+    if (filters.endMonth) {
+      const [y, m] = filters.endMonth.split("-").map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      params.append(
+        "endDate",
+        `${filters.endMonth}-${String(lastDay).padStart(2, "0")}`
+      );
+    }
+  }
 
-  const filteredGlobalSampah = allGlobalSampah.filter((item) => {
-    return activeTab === "SEMUA" || item.kategori_utama === activeTab;
+  const res = await fetch(`/api/users/admin/dashboard?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
   });
 
-  const fetchData = useCallback(
-    async ({
-      overrideFilters = INITIAL_FILTERS,
-      overrideGranularity = "day",
-      notifySuccess = false,
-      notifyRefresh = false,
-    } = {}) => {
-      // Validasi periode sebelum menembak API
-      if (overrideFilters.mode === "DATE") {
-        if (
-          overrideFilters.startDate &&
-          overrideFilters.endDate &&
-          overrideFilters.startDate > overrideFilters.endDate
-        ) {
-          toast.error("Tanggal selesai tidak boleh sebelum tanggal mulai!");
-          return;
-        }
-      } else {
-        if (
-          overrideFilters.startMonth &&
-          overrideFilters.endMonth &&
-          overrideFilters.startMonth > overrideFilters.endMonth
-        ) {
-          toast.error("Bulan selesai tidak boleh sebelum bulan mulai!");
-          return;
-        }
-      }
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody?.message || "Gagal mengambil data dashboard");
+  }
 
-      // Batalkan request sebelumnya jika masih berjalan (anti race-condition)
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+  const json = await res.json();
+  const payload = json?.data ?? json;
 
-      try {
-        setLoading(true);
-        const token = localStorage.getItem("bs_token");
-        if (!token) {
-          toast.error("Token tidak ditemukan, silakan login ulang.");
-          return;
-        }
+  return {
+    global: { ...INITIAL_DATA.global, ...(payload?.global || {}) },
+    per_unit: Array.isArray(payload?.per_unit) ? payload.per_unit : [],
+    trend: Array.isArray(payload?.trend) ? payload.trend : [],
+  };
+}
 
-        const params = new URLSearchParams();
-        params.append("granularity", overrideGranularity);
+export default function AdminDashboard() {
+  const exportRef = useRef<ExportDashboardAdminHandle | null>(null);
 
-        if (overrideFilters.mode === "DATE") {
-          if (overrideFilters.startDate) {
-            params.append("startDate", overrideFilters.startDate);
-          }
-          if (overrideFilters.endDate) {
-            params.append("endDate", overrideFilters.endDate);
-          }
-        } else {
-          if (overrideFilters.startMonth) {
-            params.append("startDate", `${overrideFilters.startMonth}-01`);
-          }
-          if (overrideFilters.endMonth) {
-            const [y, m] = overrideFilters.endMonth.split("-").map(Number);
-            const lastDay = new Date(y, m, 0).getDate();
-            params.append(
-              "endDate",
-              `${overrideFilters.endMonth}-${String(lastDay).padStart(2, "0")}`
-            );
-          }
-        }
+  const { isOnline, canMutateOnline } = useNetwork();
+  const onlineReady = canMutateOnline ?? isOnline;
 
-        const res = await fetch(
-          `/api/users/admin/dashboard?${params.toString()}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          }
-        );
+  const [activeTab, setActiveTab] = useState<string>("SEMUA");
+  const [granularity, setGranularity] = useState<DashboardGranularity>("day");
+  const [filters, setFilters] = useState<DashboardFilterState>(INITIAL_FILTERS);
+  const [appliedFilters, setAppliedFilters] =
+    useState<DashboardFilterState>(INITIAL_FILTERS);
 
-        if (!res.ok) {
-          const errBody = await res.json().catch(() => ({}));
-          throw new Error(errBody?.message || "Gagal mengambil data dashboard");
-        }
+  const {
+    data = INITIAL_DATA,
+    isLoading,
+    isFetching,
+    refetch,
+  } = useQuery<AdminDashboardResponse>({
+    queryKey: ["admin-dashboard", appliedFilters, granularity],
+    queryFn: ({ signal }) =>
+      fetchAdminDashboard(appliedFilters, granularity, signal),
+    networkMode: "offlineFirst",
+    staleTime: 60_000,
+    gcTime: 1000 * 60 * 60 * 24,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+  });
 
-        const json = await res.json();
-        setData({
-          global: { ...INITIAL_DATA.global, ...(json?.global || {}) },
-          per_unit: Array.isArray(json?.per_unit) ? json.per_unit : [],
-          trend: Array.isArray(json?.trend) ? json.trend : [],
-        });
-        setAppliedFilters(overrideFilters);
-
-        // Toast muncul setelah API selesai & state data sudah terpasang
-        if (notifySuccess) {
-          toast.success("Data berhasil difilter");
-        } else if (notifyRefresh) {
-          toast.success("Data berhasil diperbarui");
-        }
-      } catch (err) {
-        if (err.name === "AbortError") return;
-        console.error(err);
-        toast.error(err.message || "Gagal memuat data");
-      } finally {
-        if (abortControllerRef.current === controller) {
-          setLoading(false);
-        }
-      }
-    },
-    []
+  const allGlobalSampah = useMemo(
+    () =>
+      Array.isArray(data.global?.sampah_terkumpul)
+        ? data.global.sampah_terkumpul
+        : [],
+    [data.global?.sampah_terkumpul]
   );
 
-  // Initial load
-  useEffect(() => {
-    fetchData({
-      overrideFilters: INITIAL_FILTERS,
-      overrideGranularity: "day",
-    });
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, [fetchData]);
+  const filteredGlobalSampah = useMemo(
+    () =>
+      allGlobalSampah.filter(
+        (item) => activeTab === "SEMUA" || item.kategori_utama === activeTab
+      ),
+    [allGlobalSampah, activeTab]
+  );
 
-  const handleGranularityChange = (newGranularity) => {
+  const handleGranularityChange = (newGranularity: DashboardGranularity) => {
     setGranularity(newGranularity);
-    fetchData({
-      overrideFilters: appliedFilters,
-      overrideGranularity: newGranularity,
-    });
   };
 
   const handleFilter = () => {
+    if (filters.mode === "DATE") {
+      if (
+        filters.startDate &&
+        filters.endDate &&
+        filters.startDate > filters.endDate
+      ) {
+        toast.error("Tanggal selesai tidak boleh sebelum tanggal mulai.");
+        return;
+      }
+    } else {
+      if (
+        filters.startMonth &&
+        filters.endMonth &&
+        filters.startMonth > filters.endMonth
+      ) {
+        toast.error("Bulan selesai tidak boleh sebelum bulan mulai.");
+        return;
+      }
+    }
+
     const hasInput =
       filters.mode === "DATE"
         ? Boolean(filters.startDate || filters.endDate)
@@ -196,31 +174,35 @@ export default function AdminDashboard() {
       return;
     }
 
-    fetchData({
-      overrideFilters: { ...filters },
-      overrideGranularity: granularity,
-      notifySuccess: true,
-    });
+    if (!onlineReady) {
+      toast.warning("Sedang offline. Filter hanya berlaku pada cache tersimpan.");
+    }
+
+    setAppliedFilters({ ...filters });
   };
 
   const handleReset = () => {
     setFilters(INITIAL_FILTERS);
-    fetchData({
-      overrideFilters: INITIAL_FILTERS,
-      overrideGranularity: granularity,
-    });
+    setAppliedFilters(INITIAL_FILTERS);
     toast.info("Filter diatur ulang");
   };
 
-  const handleRefresh = () => {
-    fetchData({
-      overrideFilters: appliedFilters,
-      overrideGranularity: granularity,
-      notifyRefresh: true,
-    });
+  const handleRefresh = async () => {
+    if (!onlineReady) {
+      toast.warning("Tidak dapat memuat ulang data server saat offline.");
+      return;
+    }
+    const res = await refetch();
+    if (!res.error) {
+      toast.success("Data berhasil diperbarui");
+    } else {
+      toast.error(
+        res.error instanceof Error ? res.error.message : "Gagal memuat data"
+      );
+    }
   };
 
-  const formatRupiah = (num) => {
+  const formatRupiah = (num: number | string) => {
     const value = Number(num) || 0;
     return new Intl.NumberFormat("id-ID", {
       style: "currency",
@@ -230,8 +212,10 @@ export default function AdminDashboard() {
   };
 
   const { global, per_unit, trend = [] } = data;
+  const isInitialSkeleton =
+    isLoading && !data.global.total_nasabah && trend.length === 0;
 
-  if (loading && !data.global.total_nasabah && trend.length === 0) {
+  if (isInitialSkeleton) {
     return (
       <div className="p-5 md:p-6 w-full">
         <div className="animate-pulse space-y-5">
@@ -262,13 +246,19 @@ export default function AdminDashboard() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Ringkasan Eksekutif
             </h1>
-            <span className="px-2 py-0.5 text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50 rounded-full">
-              {per_unit?.length || 0} Unit Aktif
+            <span className="px-2 py-0.5 text-[11px] font-semibold tabular-nums bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50 rounded-full">
+              {per_unit.length} Unit Aktif
             </span>
+            {!onlineReady && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/50 rounded-full">
+                <WifiOff className="w-3 h-3" />
+                Mode Cache Offline
+              </span>
+            )}
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
             Monitoring performa operasional, tren pertumbuhan, dan perputaran
@@ -277,16 +267,25 @@ export default function AdminDashboard() {
         </div>
 
         <div className="flex items-center gap-2">
-          <ExportButtons exportRef={exportRef} />
+          <div
+            className={!onlineReady ? "opacity-50 pointer-events-none" : ""}
+            title={!onlineReady ? "Export membutuhkan koneksi server" : undefined}
+          >
+            <ExportButtons exportRef={exportRef} />
+          </div>
           <button
             type="button"
             onClick={handleRefresh}
-            disabled={loading}
-            title="Muat ulang data"
+            disabled={isFetching || !onlineReady}
+            title={
+              !onlineReady
+                ? "Muat ulang tidak tersedia saat offline"
+                : "Muat ulang data"
+            }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-2xs"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`}
             />
             <span className="hidden sm:inline">Refresh</span>
           </button>
@@ -300,15 +299,14 @@ export default function AdminDashboard() {
           setFilters={setFilters}
           handleFilter={handleFilter}
           handleReset={handleReset}
-          loading={loading}
+          loading={isFetching}
         />
       </div>
 
       {/* Stats Cards */}
       <div
-        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 transition-opacity duration-200 ${
-          loading ? "opacity-60 pointer-events-none" : "opacity-100"
-        }`}
+        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 transition-opacity duration-200 ${isFetching ? "opacity-60 pointer-events-none" : "opacity-100"
+          }`}
       >
         <DashboardStatsCard
           type="nasabah"
@@ -332,21 +330,21 @@ export default function AdminDashboard() {
         />
       </div>
 
-      {/* Trend Chart SaaS (Per Hari / Per Pekan / Per Bulan) */}
+      {/* Trend Chart SaaS */}
       <TrendChart
         trendData={trend}
         granularity={granularity}
         onGranularityChange={handleGranularityChange}
-        loading={loading}
+        loading={isFetching}
       />
 
-      {/* Kontributor Utama Sampah (Full Width) */}
+      {/* Kontributor Utama Sampah */}
       <MaterialAnalyticsChart
         filteredGlobalSampah={allGlobalSampah}
         perKategori={global.per_kategori}
       />
 
-      {/* Perbandingan Performa Unit (Full Width) */}
+      {/* Perbandingan Performa Unit */}
       <UnitPerformanceChart per_unit={per_unit} formatRupiah={formatRupiah} />
 
       {/* Global Sampah Section */}
@@ -356,7 +354,7 @@ export default function AdminDashboard() {
             <h2 className="text-[14px] font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               Rekapitulasi Sampah Global
-              <span className="text-[11px] font-medium text-slate-400">
+              <span className="text-[11px] font-medium tabular-nums text-slate-400">
                 ({filteredGlobalSampah.length} Jenis)
               </span>
             </h2>
@@ -374,7 +372,7 @@ export default function AdminDashboard() {
         />
       </div>
 
-      {/* Export Component (Hidden) — menggunakan appliedFilters agar sinkron dengan data aktif */}
+      {/* Export Component (Hidden) */}
       <ExportDashboardAdmin
         ref={exportRef}
         data={data}

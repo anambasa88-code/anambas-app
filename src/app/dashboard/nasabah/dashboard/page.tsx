@@ -3,13 +3,20 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { History, ArrowUpRight, RefreshCw } from "lucide-react";
+import { History, ArrowUpRight, RefreshCw, WifiOff } from "lucide-react";
+
+import { useNetwork } from "@/context/NetworkContext";
+import type {
+  KategoriChartEntry,
+  KategoriSampahKey,
+  NasabahDashboardResponse,
+} from "@/types/nasabah-dashboard";
 
 import DashboardStatsGrid from "@/components/nasabah/dashboard/DashboardStatsGrid";
 import SetoranTipeSection from "@/components/nasabah/dashboard/SetoranTipeSection";
 import KategoriChartSection from "@/components/nasabah/dashboard/KategoriChartSection";
 
-const CATEGORY_COLORS = {
+const CATEGORY_COLORS: Record<KategoriSampahKey, string> = {
   PLASTIK: "#0ea5e9",
   KERTAS: "#10b981",
   LOGAM: "#475569",
@@ -17,13 +24,13 @@ const CATEGORY_COLORS = {
   LAINNYA: "#94a3b8",
 };
 
-const getCategoryColor = (kategori) => {
+const getCategoryColor = (kategori: string): string => {
   if (!kategori) return CATEGORY_COLORS.LAINNYA;
-  const key = String(kategori).toUpperCase().trim();
+  const key = String(kategori).toUpperCase().trim() as KategoriSampahKey;
   return CATEGORY_COLORS[key] || CATEGORY_COLORS.LAINNYA;
 };
 
-const formatRupiah = (num) => {
+const formatRupiah = (num: number): string => {
   const safeNum = Number(num) || 0;
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -33,7 +40,7 @@ const formatRupiah = (num) => {
   }).format(safeNum);
 };
 
-const formatKg = (num) => {
+const formatKg = (num: number): string => {
   const safeNum = Number(num) || 0;
   return `${safeNum.toLocaleString("id-ID", {
     minimumFractionDigits: 2,
@@ -41,7 +48,11 @@ const formatKg = (num) => {
   })} kg`;
 };
 
-async function fetchNasabahDashboard({ signal }) {
+async function fetchNasabahDashboard({
+  signal,
+}: {
+  signal?: AbortSignal;
+}): Promise<NasabahDashboardResponse> {
   const token =
     typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
 
@@ -75,6 +86,9 @@ async function fetchNasabahDashboard({ signal }) {
 }
 
 export default function NasabahDashboardPage() {
+  const { canMutateOnline, reportNetworkSuccess, reportNetworkFailure } =
+    useNetwork();
+
   const {
     data: rawData,
     isLoading,
@@ -82,14 +96,27 @@ export default function NasabahDashboardPage() {
     isError,
     error,
     refetch,
-  } = useQuery({
+  } = useQuery<NasabahDashboardResponse>({
     queryKey: ["nasabah-dashboard"],
-    queryFn: fetchNasabahDashboard,
+    queryFn: async ({ signal }) => {
+      try {
+        const result = await fetchNasabahDashboard({ signal });
+        reportNetworkSuccess();
+        return result;
+      } catch (err) {
+        if ((err as Error)?.name !== "AbortError") {
+          reportNetworkFailure();
+        }
+        throw err;
+      }
+    },
+    networkMode: "offlineFirst",
     staleTime: 60 * 1000,
     retry: 1,
   });
 
-  const data = rawData && typeof rawData === "object" ? rawData : {};
+  const data: Partial<NasabahDashboardResponse> =
+    rawData && typeof rawData === "object" ? rawData : {};
 
   const totalKg = Number(data.total_kg) || 0;
   const totalRp = Number(data.total_rp) || 0;
@@ -99,7 +126,9 @@ export default function NasabahDashboardPage() {
   const totalTransaksiTarik = Number(data.total_transaksi_tarik) || 0;
 
   const perTipe =
-    data.per_tipe && typeof data.per_tipe === "object" ? data.per_tipe : {};
+    data.per_tipe && typeof data.per_tipe === "object"
+      ? data.per_tipe
+      : { COMMUNITY: 0, OCEAN_DEBRIS: 0 };
   const communityKg = Number(perTipe.COMMUNITY) || 0;
   const oceanDebrisKg = Number(perTipe.OCEAN_DEBRIS) || 0;
 
@@ -107,7 +136,7 @@ export default function NasabahDashboardPage() {
     data.perputaran_uang_per_metode &&
     typeof data.perputaran_uang_per_metode === "object"
       ? data.perputaran_uang_per_metode
-      : {};
+      : { TABUNG: 0, JUAL_LANGSUNG: 0 };
   const tabungRp = Number(metodeBayarObj.TABUNG) || 0;
   const jualLangsungRp = Number(metodeBayarObj.JUAL_LANGSUNG) || 0;
 
@@ -116,7 +145,7 @@ export default function NasabahDashboardPage() {
       ? data.per_kategori
       : {};
 
-  const kategoriEntries = Object.entries(perKategoriObj)
+  const kategoriEntries: KategoriChartEntry[] = Object.entries(perKategoriObj)
     .map(([kategori, berat]) => ({
       kategori,
       berat: Number(berat) || 0,
@@ -131,9 +160,17 @@ export default function NasabahDashboardPage() {
       {/* Header Halaman */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
-            Dashboard Nasabah
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
+              Dashboard Nasabah
+            </h1>
+            {!canMutateOnline && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/40 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                <WifiOff className="w-3 h-3" />
+                <span>Mode Cache Offline</span>
+              </span>
+            )}
+          </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
             Ringkasan saldo tabungan, berat terkumpul, dan kontribusi kategori sampah Anda
           </p>
@@ -143,7 +180,7 @@ export default function NasabahDashboardPage() {
           <button
             type="button"
             onClick={() => refetch()}
-            disabled={isFetching}
+            disabled={isFetching || !canMutateOnline}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[12px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors disabled:opacity-50"
           >
             <RefreshCw
@@ -163,8 +200,8 @@ export default function NasabahDashboardPage() {
         </div>
       </div>
 
-      {/* Error Banner */}
-      {isError && (
+      {/* Error Banner (hanya tampil jika tidak ada data cache atau saat online) */}
+      {isError && canMutateOnline && (
         <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-4">
           <p className="text-[12px] text-rose-700 dark:text-rose-300">
             {error?.message || "Terjadi kesalahan saat memuat data dashboard."}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   X,
@@ -11,9 +12,18 @@ import {
   Info,
   Lock,
   AlertCircle,
+  WifiOff,
 } from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
+import type {
+  KategoriSampah,
+  MasterSampahErrorField,
+  MasterSampahFormErrors,
+  MasterSampahFormState,
+  MasterSampahModalProps,
+} from "@/types/admin-master-sampah";
 
-const CATEGORIES = [
+const CATEGORIES: { value: KategoriSampah; label: string }[] = [
   { value: "PLASTIK", label: "Plastik" },
   { value: "LOGAM", label: "Logam" },
   { value: "KERTAS", label: "Kertas" },
@@ -21,7 +31,7 @@ const CATEGORIES = [
   { value: "CAMPURAN", label: "Campuran" },
 ];
 
-const INITIAL_FORM = {
+const INITIAL_FORM: MasterSampahFormState = {
   nama_barang: "",
   kategori_utama: "PLASTIK",
   keterangan_pusat: "",
@@ -30,7 +40,7 @@ const INITIAL_FORM = {
   batas_atas: "",
 };
 
-const formatIdNumber = (num) => {
+const formatIdNumber = (num: number | string) => {
   const n = Number(num);
   if (!Number.isFinite(n)) return "0";
   return new Intl.NumberFormat("id-ID", {
@@ -41,12 +51,14 @@ const formatIdNumber = (num) => {
 export default function MasterSampahModal({
   isOpen,
   onClose,
-  editData,
+  editData = null,
   defaultKategori = "PLASTIK",
-}) {
-  const [loading, setLoading] = useState(false);
-  const [errors, setErrors] = useState({});
-  const [formData, setFormData] = useState({
+}: MasterSampahModalProps) {
+  const { isOnline, canMutateOnline } = useNetwork();
+  const onlineReady = canMutateOnline ?? isOnline;
+
+  const [errors, setErrors] = useState<MasterSampahFormErrors>({});
+  const [formData, setFormData] = useState<MasterSampahFormState>({
     ...INITIAL_FORM,
     kategori_utama: defaultKategori,
   });
@@ -70,24 +82,91 @@ export default function MasterSampahModal({
     }
   }, [editData, defaultKategori, isOpen]);
 
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!onlineReady) {
+        throw new Error(
+          "Koneksi offline. Perubahan master sampah memerlukan koneksi server."
+        );
+      }
+
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
+      if (!token) {
+        throw new Error("Token tidak ditemukan, silakan login ulang");
+      }
+
+      const url = editData
+        ? `/api/master-data/master-sampah/${editData.id_barang}`
+        : "/api/master-data/master-sampah";
+      const method = editData ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          nama_barang: formData.nama_barang.trim(),
+          kategori_utama: formData.kategori_utama,
+          keterangan_pusat: formData.keterangan_pusat.trim(),
+          harga_pusat: parseFloat(formData.harga_pusat),
+          batas_bawah: parseFloat(formData.batas_bawah),
+          batas_atas: parseFloat(formData.batas_atas),
+        }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(
+          json?.error || json?.message || "Gagal menyimpan data"
+        );
+      }
+    },
+    onSuccess: () => {
+      toast.success(
+        editData
+          ? "Master sampah berhasil diperbarui"
+          : "Master sampah berhasil ditambahkan"
+      );
+      onClose(true);
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Terjadi kesalahan saat menyimpan data");
+    },
+  });
+
   useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape" && !loading) {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saveMutation.isPending) {
         onClose(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, loading, onClose]);
+  }, [isOpen, saveMutation.isPending, onClose]);
 
-  const handleChange = (e) => {
+  const handleChange = (
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+    >
+  ) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    if (errors[name] || errors.harga_range) {
+    const fieldName = name as keyof MasterSampahFormState;
+
+    setFormData((prev) => ({
+      ...prev,
+      [fieldName]:
+        fieldName === "kategori_utama" ? (value as KategoriSampah) : value,
+    }));
+
+    if (errors[fieldName as MasterSampahErrorField] || errors.harga_range) {
       setErrors((prev) => {
         const next = { ...prev };
-        delete next[name];
+        delete next[fieldName as MasterSampahErrorField];
         delete next.harga_range;
         return next;
       });
@@ -106,7 +185,11 @@ export default function MasterSampahModal({
       atas > bawah;
 
     if (!hasValidBounds || !Number.isFinite(pusat)) {
-      return { valid: false, percent: 50, inRange: false };
+      return {
+        valid: false as const,
+        percent: 50,
+        inRange: false,
+      };
     }
 
     const rawPercent = ((pusat - bawah) / (atas - bawah)) * 100;
@@ -114,7 +197,7 @@ export default function MasterSampahModal({
     const inRange = pusat >= bawah && pusat <= atas;
 
     return {
-      valid: true,
+      valid: true as const,
       percent: clampedPercent,
       inRange,
       bawah,
@@ -123,8 +206,8 @@ export default function MasterSampahModal({
     };
   }, [formData.batas_bawah, formData.harga_pusat, formData.batas_atas]);
 
-  const validateForm = () => {
-    const nextErrors = {};
+  const validateForm = (): boolean => {
+    const nextErrors: MasterSampahFormErrors = {};
     const hPusat = parseFloat(formData.harga_pusat);
     const bBawah = parseFloat(formData.batas_bawah);
     const bAtas = parseFloat(formData.batas_atas);
@@ -164,7 +247,7 @@ export default function MasterSampahModal({
       } else if (hPusat < bBawah || hPusat > bAtas) {
         nextErrors.harga_range = `Harga pusat harus berada di rentang Rp${formatIdNumber(
           bBawah
-        )} – Rp${formatIdNumber(bAtas)}.`;
+        )} - Rp${formatIdNumber(bAtas)}.`;
       }
     }
 
@@ -178,57 +261,17 @@ export default function MasterSampahModal({
     return true;
   };
 
-  const handleSubmit = async (e) => {
-    e?.preventDefault();
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (saveMutation.isPending || !onlineReady) return;
     if (!validateForm()) return;
-
-    setLoading(true);
-    try {
-      const token = localStorage.getItem("bs_token");
-      const url = editData
-        ? `/api/master-data/master-sampah/${editData.id_barang}`
-        : "/api/master-data/master-sampah";
-      const method = editData ? "PATCH" : "POST";
-
-      const res = await fetch(url, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          nama_barang: formData.nama_barang.trim(),
-          kategori_utama: formData.kategori_utama,
-          keterangan_pusat: formData.keterangan_pusat.trim(),
-          harga_pusat: parseFloat(formData.harga_pusat),
-          batas_bawah: parseFloat(formData.batas_bawah),
-          batas_atas: parseFloat(formData.batas_atas),
-        }),
-      });
-
-      const json = await res.json();
-
-      if (!res.ok) {
-        throw new Error(json.error || "Gagal menyimpan data");
-      }
-
-      toast.success(
-        editData
-          ? "Master sampah berhasil diperbarui"
-          : "Master sampah berhasil ditambahkan"
-      );
-      onClose(true);
-    } catch (err) {
-      console.error(err);
-      toast.error(err.message || "Terjadi kesalahan saat menyimpan data");
-    } finally {
-      setLoading(false);
-    }
+    saveMutation.mutate();
   };
 
   if (!isOpen) return null;
 
   const isEditing = Boolean(editData);
+  const isSubmitting = saveMutation.isPending;
   const selectedCategoryLabel =
     CATEGORIES.find((c) => c.value === formData.kategori_utama)?.label ||
     formData.kategori_utama;
@@ -236,7 +279,7 @@ export default function MasterSampahModal({
   const inputBaseClass =
     "w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-slate-950/60 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm transition-all outline-none disabled:opacity-60 disabled:cursor-not-allowed";
 
-  const getFieldBorder = (hasError) =>
+  const getFieldBorder = (hasError: boolean) =>
     hasError
       ? "border-rose-400 dark:border-rose-500/80 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
       : "border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
@@ -251,7 +294,7 @@ export default function MasterSampahModal({
       {/* Backdrop */}
       <div
         className="fixed inset-0"
-        onClick={() => !loading && onClose(false)}
+        onClick={() => !isSubmitting && onClose(false)}
       />
 
       {/* Modal Container */}
@@ -274,10 +317,10 @@ export default function MasterSampahModal({
                 {isEditing ? "Edit Master Sampah" : "Tambah Master Sampah"}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {isEditing ? (
+                {isEditing && editData ? (
                   <>
                     ID Referensi:{" "}
-                    <span className="font-mono text-slate-700 dark:text-slate-300">
+                    <span className="font-mono text-slate-700 dark:text-slate-300 tabular-nums">
                       {editData.id_barang}
                     </span>
                   </>
@@ -291,7 +334,7 @@ export default function MasterSampahModal({
           <button
             type="button"
             onClick={() => onClose(false)}
-            disabled={loading}
+            disabled={isSubmitting}
             aria-label="Tutup modal"
             className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
           >
@@ -305,6 +348,16 @@ export default function MasterSampahModal({
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5"
         >
+          {!onlineReady && (
+            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-xs">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>
+                Sedang offline. Perubahan katalog dan harga pusat dikunci
+                sementara.
+              </span>
+            </div>
+          )}
+
           {/* Section 1: Informasi Dasar */}
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
@@ -324,7 +377,7 @@ export default function MasterSampahModal({
                   onChange={handleChange}
                   placeholder="Contoh: Botol Plastik PET Bersih"
                   maxLength={100}
-                  disabled={loading}
+                  disabled={isSubmitting}
                   className={`${inputBaseClass} ${getFieldBorder(
                     Boolean(errors.nama_barang)
                   )}`}
@@ -367,7 +420,7 @@ export default function MasterSampahModal({
                     name="kategori_utama"
                     value={formData.kategori_utama}
                     onChange={handleChange}
-                    disabled={loading}
+                    disabled={isSubmitting}
                     className={`${inputBaseClass} ${getFieldBorder(
                       Boolean(errors.kategori_utama)
                     )}`}
@@ -405,7 +458,7 @@ export default function MasterSampahModal({
                 onChange={handleChange}
                 placeholder="Catatan kondisi barang, standar sortasi, atau ketentuan pusat..."
                 rows={2}
-                disabled={loading}
+                disabled={isSubmitting}
                 className={`${inputBaseClass} ${getFieldBorder(
                   false
                 )} resize-none leading-relaxed`}
@@ -444,7 +497,7 @@ export default function MasterSampahModal({
                   placeholder="4000"
                   min="0"
                   step="any"
-                  disabled={loading}
+                  disabled={isSubmitting}
                   className={`${inputBaseClass} tabular-nums ${getFieldBorder(
                     Boolean(errors.batas_bawah || errors.harga_range)
                   )}`}
@@ -473,7 +526,7 @@ export default function MasterSampahModal({
                   placeholder="5000"
                   min="0"
                   step="any"
-                  disabled={loading}
+                  disabled={isSubmitting}
                   className={`${inputBaseClass} tabular-nums font-medium ${getFieldBorder(
                     Boolean(errors.harga_pusat || errors.harga_range)
                   )}`}
@@ -502,7 +555,7 @@ export default function MasterSampahModal({
                   placeholder="6000"
                   min="0"
                   step="any"
-                  disabled={loading}
+                  disabled={isSubmitting}
                   className={`${inputBaseClass} tabular-nums ${getFieldBorder(
                     Boolean(errors.batas_atas || errors.harga_range)
                   )}`}
@@ -581,7 +634,7 @@ export default function MasterSampahModal({
           <button
             type="button"
             onClick={() => onClose(false)}
-            disabled={loading}
+            disabled={isSubmitting}
             className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-50"
           >
             Batal
@@ -589,10 +642,10 @@ export default function MasterSampahModal({
           <button
             type="submit"
             form="master-sampah-form"
-            disabled={loading}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-sm transition-all disabled:opacity-50 inline-flex items-center justify-center gap-2 active:scale-[0.99]"
+            disabled={isSubmitting || !onlineReady}
+            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 dark:disabled:bg-slate-700 text-white text-sm font-medium shadow-sm transition-all disabled:opacity-60 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 active:scale-[0.99]"
           >
-            {loading ? (
+            {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Menyimpan...</span>

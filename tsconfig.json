@@ -29,6 +29,6 @@
     "**/*.mts",
     "**/*.ts",
     "**/*.tsx"
-, "src/app/api/users/nasabah/adjustments/route.ts", "src/app/api/users/admin/dashboard/route.ts"  ],
+, "src/app/api/users/nasabah/adjustments/route.ts", "src/app/api/users/admin/dashboard/route.ts", "src/app/dashboard/error.tsx"  ],
   "exclude": ["node_modules"]
 }

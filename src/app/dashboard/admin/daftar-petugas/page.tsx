@@ -1,20 +1,50 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { useQuery, useMutation, useQueryClient, keepPreviousData, } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  keepPreviousData,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
+import {
+  Users,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  Edit,
+  KeyRound,
+  Unlock,
+  AlertCircle,
+  X,
+  Building2,
+  WifiOff,
+} from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
 import TambahPetugasModal from "@/components/admin/petugas/TambahPetugasModal";
-import { Users, Plus, ChevronLeft, ChevronRight, Edit, KeyRound, Unlock, AlertCircle, X, Building2, } from "lucide-react";
-
+import type {
+  PetugasConfirmAction,
+  PetugasItem,
+  PetugasListResponse,
+  UnitOptionItem,
+} from "@/types/admin-daftar-petugas";
 const ITEMS_PER_PAGE = 20;
 
 const handleAuthRedirect = () => {
-  localStorage.clear();
-  window.location.href = "/auth/login";
+  if (typeof window !== "undefined") {
+    localStorage.clear();
+    window.location.href = "/auth/login";
+  }
 };
 
-async function fetchUnits({ signal }) {
-  const token = localStorage.getItem("bs_token");
+async function fetchUnits({
+  signal,
+}: {
+  signal?: AbortSignal;
+}): Promise<UnitOptionItem[]> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
   if (!token) {
     handleAuthRedirect();
     throw new Error("Token tidak ditemukan, silakan login ulang");
@@ -37,10 +67,13 @@ async function fetchUnits({ signal }) {
   return Array.isArray(json?.data) ? json.data : [];
 }
 
-async function fetchPetugas({ queryKey, signal }) {
-  const [, { activeUnit, currentPage }] = queryKey;
-
-  const token = localStorage.getItem("bs_token");
+async function fetchPetugas(
+  activeUnit: string,
+  currentPage: number,
+  signal?: AbortSignal
+): Promise<PetugasListResponse> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
   if (!token) {
     handleAuthRedirect();
     throw new Error("Token tidak ditemukan, silakan login ulang");
@@ -67,54 +100,93 @@ async function fetchPetugas({ queryKey, signal }) {
   }
 
   const json = await res.json();
+  const payload = json?.data;
+
+  // Mendukung baik kontrak { data: [...], pagination: {...} } maupun { data: { data: [...], total, page, limit } }
+  if (Array.isArray(payload)) {
+    return {
+      data: payload,
+      pagination: json?.pagination || {
+        total: payload.length,
+        totalPages: 1,
+      },
+    };
+  }
+
+  const nestedItems = Array.isArray(payload?.data) ? payload.data : [];
+  const total = Number(payload?.total ?? json?.pagination?.total ?? 0);
+  const limit = Number(payload?.limit ?? ITEMS_PER_PAGE) || ITEMS_PER_PAGE;
+  const totalPages = Math.max(
+    1,
+    Number(
+      payload?.totalPages ??
+        json?.pagination?.totalPages ??
+        Math.ceil(total / limit)
+    )
+  );
+
   return {
-    data: Array.isArray(json?.data) ? json.data : [],
-    pagination: json?.pagination || { total: 0, totalPages: 1 },
+    data: nestedItems,
+    pagination: { total, totalPages },
   };
 }
 
 export default function DaftarPetugasPage() {
   const queryClient = useQueryClient();
+  const { isOnline, canMutateOnline } = useNetwork();
+  const onlineReady = canMutateOnline ?? isOnline;
 
-  const [activeUnit, setActiveUnit] = useState("all");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [activeUnit, setActiveUnit] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
-  const [showModal, setShowModal] = useState(false);
-  const [editPetugas, setEditPetugas] = useState(null);
+  const [showModal, setShowModal] = useState<boolean>(false);
+  const [editPetugas, setEditPetugas] = useState<PetugasItem | null>(null);
 
-  const [confirmAction, setConfirmAction] = useState(null);
-  const confirmRef = useRef(null);
+  const [confirmAction, setConfirmAction] =
+    useState<PetugasConfirmAction | null>(null);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
 
-  // Query daftar unit bank sampah (cache lebih lama karena jarang berubah)
-  const { data: units = [] } = useQuery({
+  const { data: units = [] } = useQuery<UnitOptionItem[]>({
     queryKey: ["admin-units"],
     queryFn: fetchUnits,
+    networkMode: "offlineFirst",
     staleTime: 5 * 60 * 1000,
+    gcTime: 1000 * 60 * 60 * 24,
+    refetchOnWindowFocus: false,
   });
 
-  // Query daftar petugas dengan pagination & filter unit
   const {
     data: petugasResponse = { data: [], pagination: { total: 0, totalPages: 1 } },
     isLoading,
     isFetching,
     isError,
     error,
-  } = useQuery({
+  } = useQuery<PetugasListResponse>({
     queryKey: ["admin-petugas", { activeUnit, currentPage }],
-    queryFn: fetchPetugas,
+    queryFn: ({ signal }) => fetchPetugas(activeUnit, currentPage, signal),
+    networkMode: "offlineFirst",
     placeholderData: keepPreviousData,
     staleTime: 60 * 1000,
+    gcTime: 1000 * 60 * 60 * 24,
+    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
-    if (isError && error) {
-      toast.error(error.message || "Gagal memuat daftar petugas");
+    if (isError && error && onlineReady) {
+      toast.error(
+        error instanceof Error ? error.message : "Gagal memuat daftar petugas"
+      );
     }
-  }, [isError, error]);
+  }, [isError, error, onlineReady]);
 
-  // Mutasi Reset PIN & Buka Blokir (Anti Double-Submit & Auto Cache Invalidation)
   const moderationMutation = useMutation({
-    mutationFn: async ({ type, item }) => {
+    mutationFn: async ({ type, item }: PetugasConfirmAction) => {
+      if (!onlineReady) {
+        throw new Error(
+          "Aksi moderasi akun membutuhkan koneksi internet aktif."
+        );
+      }
+
       const token = localStorage.getItem("bs_token");
       if (!token) {
         handleAuthRedirect();
@@ -146,7 +218,9 @@ export default function DaftarPetugasPage() {
         const errData = await res
           .json()
           .catch(() => ({ error: "Gagal melakukan aksi" }));
-        throw new Error(errData?.error || errData?.message || "Gagal melakukan aksi");
+        throw new Error(
+          errData?.error || errData?.message || "Gagal melakukan aksi"
+        );
       }
 
       return { type, item };
@@ -160,16 +234,15 @@ export default function DaftarPetugasPage() {
       setConfirmAction(null);
       queryClient.invalidateQueries({ queryKey: ["admin-petugas"] });
     },
-    onError: (err) => {
+    onError: (err: Error) => {
       toast.error(err.message || "Gagal melakukan aksi");
     },
   });
 
-  // Tutup modal konfirmasi kalau klik di luar (kecuali saat sedang memproses)
   useEffect(() => {
-    const handleClickOutside = (e) => {
+    const handleClickOutside = (e: MouseEvent) => {
       if (moderationMutation.isPending) return;
-      if (confirmRef.current && !confirmRef.current.contains(e.target)) {
+      if (confirmRef.current && !confirmRef.current.contains(e.target as Node)) {
         setConfirmAction(null);
       }
     };
@@ -179,12 +252,19 @@ export default function DaftarPetugasPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [confirmAction, moderationMutation.isPending]);
 
-  const handleUnitChange = (e) => {
+  const handleUnitChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setActiveUnit(e.target.value);
     setCurrentPage(1);
   };
 
-  const openConfirm = (type, item) => {
+  const openConfirm = (
+    type: PetugasConfirmAction["type"],
+    item: PetugasItem
+  ) => {
+    if (!onlineReady) {
+      toast.warning("Fitur Reset PIN & Buka Blokir hanya tersedia saat online.");
+      return;
+    }
     setConfirmAction({ type, item });
   };
 
@@ -204,13 +284,19 @@ export default function DaftarPetugasPage() {
       {/* Header & Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Daftar Petugas
             </h1>
             <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
               {pagination.total || petugasList.length} Petugas
             </span>
+            {!onlineReady && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/50 rounded-full">
+                <WifiOff className="w-3 h-3" />
+                Mode Cache Offline
+              </span>
+            )}
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
             Kelola akun petugas operasional di setiap unit bank sampah
@@ -227,21 +313,30 @@ export default function DaftarPetugasPage() {
               className="pl-8 pr-7 py-1.5 text-[12px] rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 outline-none shadow-2xs transition-all"
             >
               <option value="all">Semua Unit Bank Sampah</option>
-              {safeUnits.map((u) => (
-                <option key={u.id_unit || u.id} value={u.id_unit || u.id}>
-                  {u.nama_unit}
-                </option>
-              ))}
+              {safeUnits.map((u) => {
+                const unitVal = u.id_unit ?? u.id ?? "";
+                return (
+                  <option key={String(unitVal)} value={String(unitVal)}>
+                    {u.nama_unit}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
           <button
             type="button"
+            disabled={!onlineReady}
+            title={
+              !onlineReady
+                ? "Tambah petugas membutuhkan koneksi online"
+                : "Tambah Petugas"
+            }
             onClick={() => {
               setEditPetugas(null);
               setShowModal(true);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-medium rounded-lg shadow-2xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-400 dark:disabled:bg-slate-700 disabled:cursor-not-allowed text-white text-[12px] font-medium rounded-lg shadow-2xs transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Tambah Petugas
@@ -337,7 +432,7 @@ export default function DaftarPetugasPage() {
                         : "Perempuan"}
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap text-[12px] text-slate-600 dark:text-slate-300">
-                      {petugas.nama_unit || "-"}
+                      {petugas.nama_unit || petugas.unit?.nama_unit || "-"}
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       {petugas.is_blocked ? (
@@ -356,21 +451,31 @@ export default function DaftarPetugasPage() {
                       <div className="flex justify-end gap-1">
                         <button
                           type="button"
+                          disabled={!onlineReady}
                           onClick={() => {
                             setEditPetugas(petugas);
                             setShowModal(true);
                           }}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:text-blue-400 dark:hover:bg-blue-950/50 transition-colors"
-                          title="Edit Petugas"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:text-blue-400 dark:hover:bg-blue-950/50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                          title={
+                            !onlineReady
+                              ? "Edit tidak tersedia saat offline"
+                              : "Edit Petugas"
+                          }
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
 
                         <button
                           type="button"
+                          disabled={!onlineReady}
                           onClick={() => openConfirm("reset", petugas)}
-                          className="p-1.5 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:text-amber-400 dark:hover:bg-amber-950/50 transition-colors"
-                          title="Reset PIN"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:text-amber-400 dark:hover:bg-amber-950/50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                          title={
+                            !onlineReady
+                              ? "Reset PIN tidak tersedia saat offline"
+                              : "Reset PIN"
+                          }
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                         </button>
@@ -378,9 +483,14 @@ export default function DaftarPetugasPage() {
                         {petugas.is_blocked && (
                           <button
                             type="button"
+                            disabled={!onlineReady}
                             onClick={() => openConfirm("unblock", petugas)}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
-                            title="Buka Blokir"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                            title={
+                              !onlineReady
+                                ? "Buka Blokir tidak tersedia saat offline"
+                                : "Buka Blokir"
+                            }
                           >
                             <Unlock className="w-3.5 h-3.5" />
                           </button>
@@ -496,7 +606,7 @@ export default function DaftarPetugasPage() {
               </button>
               <button
                 type="button"
-                disabled={moderationMutation.isPending}
+                disabled={moderationMutation.isPending || !onlineReady}
                 onClick={executeAction}
                 className={`flex-1 py-2 px-3 rounded-lg text-[12px] text-white font-medium transition-colors disabled:opacity-60 ${
                   confirmAction.type === "reset"

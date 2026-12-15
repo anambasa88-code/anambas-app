@@ -12,11 +12,15 @@ import {
   Tooltip,
   Cell,
 } from "recharts";
+import type {
+  KategoriChartEntry,
+  KategoriChartSectionProps,
+} from "@/types/nasabah-dashboard";
 
 export default function KategoriChartSection({
   kategoriEntries = [],
   formatKg,
-}) {
+}: KategoriChartSectionProps) {
   const safeList = Array.isArray(kategoriEntries) ? kategoriEntries : [];
   const top3Kategori = safeList.slice(0, 3);
 
@@ -76,7 +80,7 @@ export default function KategoriChartSection({
                   cursor={{ fill: "rgba(148, 163, 184, 0.08)" }}
                   content={({ active, payload }) => {
                     if (!active || !payload || !payload.length) return null;
-                    const item = payload[0].payload;
+                    const item = payload[0].payload as KategoriChartEntry;
                     return (
                       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 shadow-sm text-[12px]">
                         <p className="font-semibold text-slate-900 dark:text-white">
@@ -174,7 +178,7 @@ export default function KategoriChartSection({
         </div>
 
         <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
             Total {safeList.length} kategori aktif
           </span>
           <Link

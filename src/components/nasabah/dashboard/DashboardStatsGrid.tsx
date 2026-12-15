@@ -1,4 +1,5 @@
 import { Wallet, Scale, CreditCard, ArrowDownRight } from "lucide-react";
+import type { DashboardStatsGridProps } from "@/types/nasabah-dashboard";
 
 export default function DashboardStatsGrid({
   saldoAktif = 0,
@@ -11,7 +12,7 @@ export default function DashboardStatsGrid({
   totalTransaksiTarik = 0,
   formatRupiah,
   formatKg,
-}) {
+}: DashboardStatsGridProps) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       {/* Saldo Aktif */}

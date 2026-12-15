@@ -1,10 +1,11 @@
-const CACHE_NAME = "banksampah-v3";
+const CACHE_NAME = "banksampah-v4";
 
 const CORE_ASSETS = [
   "/offline.html",
   "/manifest.json",
   "/web-app-manifest-192x192.png",
   "/web-app-manifest-512x512.png",
+  "/logos/anambas-logo.avif",
 ];
 
 const DASHBOARD_ROUTES = [
@@ -22,6 +23,40 @@ const DASHBOARD_ROUTES = [
   "/dashboard/petugas/transaksi",
 ];
 
+// Buat cache key terpisah antara dokumen HTML dan RSC payload Next.js
+function buildCacheKey(request) {
+  const url = new URL(request.url);
+  const isRsc =
+    request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
+  return `${url.origin}${url.pathname}${isRsc ? "::rsc" : "::html"}`;
+}
+
+async function precacheRoutes(routes) {
+  const cache = await caches.open(CACHE_NAME);
+  await Promise.allSettled(
+    routes.map(async (route) => {
+      try {
+        // 1. Unduh versi dokumen HTML penuh
+        const htmlRes = await fetch(route, { credentials: "same-origin" });
+        if (htmlRes.ok && !htmlRes.redirected && htmlRes.type === "basic") {
+          await cache.put(`${self.location.origin}${route}::html`, htmlRes);
+        }
+
+        // 2. Unduh versi RSC payload untuk navigasi client-side <Link>
+        const rscRes = await fetch(route, {
+          credentials: "same-origin",
+          headers: { RSC: "1" },
+        });
+        if (rscRes.ok && !rscRes.redirected && rscRes.type === "basic") {
+          await cache.put(`${self.location.origin}${route}::rsc`, rscRes);
+        }
+      } catch {
+        // Abaikan jika gagal saat koneksi terputus
+      }
+    })
+  );
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
@@ -31,11 +66,7 @@ self.addEventListener("install", (event) => {
             .then((res) => (res.ok ? cache.put(asset, res) : null))
             .catch(() => null)
         ),
-        ...DASHBOARD_ROUTES.map((route) =>
-          fetch(route, { credentials: "same-origin" })
-            .then((res) => (res.ok && res.type === "basic" ? cache.put(route, res) : null))
-            .catch(() => null)
-        ),
+        precacheRoutes(DASHBOARD_ROUTES),
       ])
     )
   );
@@ -55,6 +86,16 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+// Terima sinyal dari client setelah login / saat sesi online aktif untuk warmup semua rute
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "WARMUP_DASHBOARD") {
+    const customRoutes = Array.isArray(event.data.routes)
+      ? event.data.routes
+      : DASHBOARD_ROUTES;
+    event.waitUntil(precacheRoutes(customRoutes));
+  }
 });
 
 self.addEventListener("fetch", (event) => {
@@ -93,37 +134,48 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-First dengan fallback cache menyeluruh untuk /dashboard/* (termasuk rute dinamis [id])
+  const isRsc =
+    request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
+  const cacheKey = buildCacheKey(request);
+
+  // Network-First dengan pemisahan HTML vs RSC & fallback parent-route untuk [id]
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && response.type === "basic") {
+        if (response.ok && !response.redirected && response.type === "basic") {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
         }
         return response;
       })
       .catch(async () => {
-        const cachedExact = await caches.match(request, { ignoreSearch: true });
+        const cache = await caches.open(CACHE_NAME);
+        const cachedExact = await cache.match(cacheKey);
         if (cachedExact) return cachedExact;
 
         if (url.pathname.startsWith("/dashboard/")) {
-          // Fallback ke parent route atau shell dashboard agar rute dinamis [id] tetap terbuka offline
+          const suffix = isRsc ? "::rsc" : "::html";
           const segments = url.pathname.split("/").filter(Boolean);
           while (segments.length > 1) {
             segments.pop();
-            const parentMatch = await caches.match("/" + segments.join("/"));
+            const parentKey = `${url.origin}/${segments.join("/")}${suffix}`;
+            const parentMatch = await cache.match(parentKey);
             if (parentMatch) return parentMatch;
           }
-          const fallbackDashboard =
-            (await caches.match("/dashboard/petugas/dashboard")) ||
-            (await caches.match("/dashboard/nasabah/dashboard")) ||
-            (await caches.match("/dashboard/admin/dashboard"));
-          if (fallbackDashboard) return fallbackDashboard;
+
+          const fallbackPaths = [
+            "/dashboard/petugas/dashboard",
+            "/dashboard/nasabah/dashboard",
+            "/dashboard/admin/dashboard",
+          ];
+          for (const path of fallbackPaths) {
+            const fallbackMatch = await cache.match(`${url.origin}${path}${suffix}`);
+            if (fallbackMatch) return fallbackMatch;
+          }
         }
 
         if (request.mode === "navigate") {
-          return (await caches.match("/offline.html")) || Response.error();
+          return (await cache.match("/offline.html")) || Response.error();
         }
 
         return Response.error();

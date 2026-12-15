@@ -3,16 +3,32 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import {
+  Building2,
+  Pencil,
+  MapPin,
+  Search,
+  X,
+  WifiOff,
+} from "lucide-react";
+import { useNetwork } from "@/context/NetworkContext";
 import UnitBankSampahModal from "@/components/admin/bank-sampah/UnitBankSampahModal";
-import { Building2, Pencil, MapPin, Search, X } from "lucide-react";
+import type { UnitBankSampahItem } from "@/types/admin-unit-bank-sampah";
 
 const handleAuthRedirect = () => {
-  localStorage.clear();
-  window.location.href = "/auth/login";
+  if (typeof window !== "undefined") {
+    localStorage.clear();
+    window.location.href = "/auth/login";
+  }
 };
 
-async function fetchUnitBankSampah({ signal }) {
-  const token = localStorage.getItem("bs_token");
+async function fetchUnitBankSampah({
+  signal,
+}: {
+  signal?: AbortSignal;
+}): Promise<UnitBankSampahItem[]> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("bs_token") : null;
   if (!token) {
     handleAuthRedirect();
     throw new Error("Token tidak ditemukan, silakan login ulang");
@@ -29,7 +45,9 @@ async function fetchUnitBankSampah({ signal }) {
       throw new Error("Sesi berakhir, silakan login ulang");
     }
     const errBody = await res.json().catch(() => ({}));
-    throw new Error(errBody?.message || "Gagal mengambil data unit bank sampah");
+    throw new Error(
+      errBody?.message || "Gagal mengambil data unit bank sampah"
+    );
   }
 
   const json = await res.json();
@@ -38,10 +56,12 @@ async function fetchUnitBankSampah({ signal }) {
 
 export default function UnitBankSampahPage() {
   const queryClient = useQueryClient();
+  const { isOnline, canMutateOnline } = useNetwork();
+  const onlineReady = canMutateOnline ?? isOnline;
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showModal, setShowModal] = useState(false);
-  const [editData, setEditData] = useState(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [showModal, setShowModal] = useState<boolean>(false);
+  const [editData, setEditData] = useState<UnitBankSampahItem | null>(null);
 
   // Menggunakan queryKey ["admin-units"] agar cache berbagi dengan filter dropdown Daftar Petugas
   const {
@@ -49,24 +69,35 @@ export default function UnitBankSampahPage() {
     isLoading,
     isError,
     error,
-  } = useQuery({
+  } = useQuery<UnitBankSampahItem[]>({
     queryKey: ["admin-units"],
     queryFn: fetchUnitBankSampah,
+    networkMode: "offlineFirst",
     staleTime: 5 * 60 * 1000,
+    gcTime: 1000 * 60 * 60 * 24,
+    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {
-    if (isError && error) {
-      toast.error(error.message || "Gagal memuat data unit bank sampah");
+    if (isError && error && onlineReady) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Gagal memuat data unit bank sampah"
+      );
     }
-  }, [isError, error]);
+  }, [isError, error, onlineReady]);
 
-  const handleEdit = (item) => {
+  const handleEdit = (item: UnitBankSampahItem) => {
+    if (!onlineReady) {
+      toast.warning("Ubah data unit bank sampah hanya tersedia saat online.");
+      return;
+    }
     setEditData(item);
     setShowModal(true);
   };
 
-  const handleModalClose = (shouldRefresh) => {
+  const handleModalClose = (shouldRefresh?: boolean) => {
     setShowModal(false);
     setEditData(null);
     if (shouldRefresh) {
@@ -116,13 +147,19 @@ export default function UnitBankSampahPage() {
       {/* Header & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-[18px] font-bold text-slate-900 dark:text-white tracking-tight">
               Unit Bank Sampah
             </h1>
             <span className="px-2 py-0.5 text-[11px] font-semibold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 rounded-full shadow-2xs tabular-nums">
               {filteredData.length} Unit
             </span>
+            {!onlineReady && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800/50 rounded-full">
+                <WifiOff className="w-3 h-3" />
+                Mode Cache Offline
+              </span>
+            )}
           </div>
           <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
             Daftar seluruh unit pengelola bank sampah yang terdaftar dalam sistem
@@ -223,9 +260,14 @@ export default function UnitBankSampahPage() {
                 <div className="flex justify-end">
                   <button
                     type="button"
+                    disabled={!onlineReady}
                     onClick={() => handleEdit(item)}
-                    className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 transition-colors"
-                    title="Edit unit ini"
+                    className="p-1.5 rounded-md text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:text-emerald-400 dark:hover:bg-emerald-950/50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                    title={
+                      !onlineReady
+                        ? "Edit unit tidak tersedia saat offline"
+                        : "Edit unit ini"
+                    }
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
