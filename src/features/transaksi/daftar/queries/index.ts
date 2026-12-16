@@ -45,12 +45,15 @@ export async function getTransaksiByUnit(
   // 2) Kondisi filter masing-masing tabel
   const setorConds = [inArray(transaksiSetor.nasabah_id, scopedNasabahIds)];
   if (startDate) setorConds.push(gte(transaksiSetor.waktu, new Date(startDate)));
-  if (endDate)
+  if (endDate) {
     setorConds.push(lte(transaksiSetor.waktu, new Date(endDate + "T23:59:59")));
-  if (status === "SUKSES")
+  }
+  if (status === "SUKSES") {
     setorConds.push(eq(transaksiSetor.is_cancelled, false));
-  if (status === "BATAL")
+  }
+  if (status === "BATAL") {
     setorConds.push(eq(transaksiSetor.is_cancelled, true));
+  }
   if (kategori !== "ALL") {
     setorConds.push(
       sql`exists (select 1 from ${detailSetor} d join ${masterSampah} m on m.id_barang = d.barang_id where d.setor_id = ${transaksiSetor.id_setor} and m.kategori_utama = ${kategori})`,
@@ -59,11 +62,13 @@ export async function getTransaksiByUnit(
 
   const tarikConds = [inArray(transaksiTarik.nasabah_id, scopedNasabahIds)];
   if (startDate) tarikConds.push(gte(transaksiTarik.waktu, new Date(startDate)));
-  if (endDate)
+  if (endDate) {
     tarikConds.push(lte(transaksiTarik.waktu, new Date(endDate + "T23:59:59")));
+  }
   if (status === "SUKSES") tarikConds.push(eq(transaksiTarik.status, "SUKSES"));
-  if (status === "BATAL")
+  if (status === "BATAL") {
     tarikConds.push(eq(transaksiTarik.status, "DIBATALKAN"));
+  }
 
   // 3) UNION ALL + ORDER BY + LIMIT/OFFSET di PostgreSQL (hanya tarik ID untuk halaman ini)
   const parts = [];
@@ -97,9 +102,7 @@ export async function getTransaksiByUnit(
     limit ${limit} offset ${skip}
   `);
 
-  const pageRows = Array.isArray(pageResult)
-    ? pageResult
-    : ((pageResult as { rows?: typeof pageResult }).rows ?? []);
+  const pageRows = pageResult.rows ?? [];
 
   const total = Number(pageRows[0]?.total_count ?? 0);
   if (pageRows.length === 0) {
@@ -143,6 +146,7 @@ export async function getTransaksiByUnit(
             jumlah_tarik: transaksiTarik.jumlah_tarik,
             status: transaksiTarik.status,
             catatan_tarik: transaksiTarik.catatan_tarik,
+            alasan_batal: transaksiTarik.alasan_batal,
             waktu: transaksiTarik.waktu,
             synced_at: transaksiTarik.synced_at,
             is_offline_sync: transaksiTarik.is_offline_sync,
@@ -252,7 +256,7 @@ export async function getTransaksiByUnit(
         petugas: petugas ? { nama_lengkap: petugas.nama_lengkap } : null,
       };
     })
-    .filter(Boolean);
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return { data, total, page, limit };
 }

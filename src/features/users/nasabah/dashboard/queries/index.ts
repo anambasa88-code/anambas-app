@@ -71,11 +71,13 @@ export async function getNasabahDashboard(
   for (const row of detailRes.rows) {
     const berat = toNum(row.sum_berat);
     totalKg += berat;
-    if (row.tipe_setoran)
+    if (row.tipe_setoran) {
       perTipe[row.tipe_setoran] = (perTipe[row.tipe_setoran] || 0) + berat;
-    if (row.kategori_utama)
+    }
+    if (row.kategori_utama) {
       perKategori[row.kategori_utama] =
         (perKategori[row.kategori_utama] || 0) + berat;
+    }
   }
 
   let totalTransaksiSetor = 0;
@@ -91,7 +93,7 @@ export async function getNasabahDashboard(
     if (row.metode_bayar === "TABUNG") tabungRp += sumRp;
   }
 
-  const tarikRow = tarikRes.rows[0] ?? {};
+  const tarikRow = tarikRes.rows[0];
   const saldoRow = saldoRes.rows[0];
 
   return {
@@ -100,10 +102,10 @@ export async function getNasabahDashboard(
     per_tipe: perTipe,
     per_kategori: perKategori,
     total_transaksi_setor: totalTransaksiSetor,
-    total_transaksi_tarik: toNum(tarikRow.count_tarik),
+    total_transaksi_tarik: toNum(tarikRow?.count_tarik),
     transaksi_metode_bayar: transaksiMetodeBayar,
     perputaran_uang_per_metode: perputaranUangPerMetode,
-    total_penarikan_rp: toNum(tarikRow.sum_tarik),
+    total_penarikan_rp: toNum(tarikRow?.sum_tarik),
     saldo_aktif: toNum(saldoRow?.total_saldo),
     periode: null,
   };

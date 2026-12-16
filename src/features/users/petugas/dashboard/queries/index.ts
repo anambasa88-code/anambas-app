@@ -111,7 +111,7 @@ export async function getPetugasDashboard(
     perputaranUangPerMetode[row.metode_bayar] = sumRp;
   }
 
-  const tarikRow = tarikRes.rows[0] ?? {};
+  const tarikRow = tarikRes.rows[0];
 
   return {
     total_kg: totalKg,
@@ -121,10 +121,10 @@ export async function getPetugasDashboard(
     total_nasabah: totalNasabah,
     gender_breakdown: buildGenderBreakdown(genderCounts, totalNasabah),
     total_transaksi_setor: totalTransaksiSetor,
-    total_transaksi_tarik: toNum(tarikRow.count_tarik),
+    total_transaksi_tarik: toNum(tarikRow?.count_tarik),
     transaksi_metode_bayar: transaksiMetodeBayar,
     perputaran_uang_per_metode: perputaranUangPerMetode,
-    total_penarikan_rp: toNum(tarikRow.sum_tarik),
+    total_penarikan_rp: toNum(tarikRow?.sum_tarik),
     saldo_aktif: saldoAktif,
     sampah_terkumpul: sampahTerkumpul,
   };
