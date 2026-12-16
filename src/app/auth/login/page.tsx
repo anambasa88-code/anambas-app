@@ -675,7 +675,7 @@ export default function LoginPage() {
         </div>
 
         <p className="text-center text-xs text-slate-400 mt-6">
-          © {new Date().getFullYear()} Yayasan Anambas. All rights reserved.
+          © {new Date().getFullYear()} Yayasan Anambas. All rights reserved
         </p>
       </div>
     </main>
